@@ -343,7 +343,7 @@
     let anchor=triggerAnchor?.isConnected&&/Open\s+IDE/i.test(triggerAnchor.textContent||'')&&(triggerAnchor.textContent||'').trim().length<30?triggerAnchor:null,r=null;
     if(anchor){
       r=anchor.getBoundingClientRect();
-      if(!(r.top>=0&&r.top<60&&r.left>50&&r.width>10&&r.height>10)){anchor=null;r=null;}
+      if(!(r.top>=0&&r.top<90&&r.left>50&&r.width>10&&r.height>10)){anchor=null;r=null;}
     }
     if(!anchor){
       const topBar=document.querySelector('.agy-shell > .shrink-0');
@@ -352,12 +352,12 @@
           const txt=el.textContent||'';
           if(/Open\s+IDE/i.test(txt)&&txt.trim().length<30){
             const er=el.getBoundingClientRect();
-            if(er.top>=0&&er.top<60&&er.left>50&&er.width>10&&er.height>10)return el.closest('button, a, [role="button"]')||el;
+            if(er.top>=0&&er.top<90&&er.left>50&&er.width>10&&er.height>10)return el.closest('button, a, [role="button"]')||el;
           }
         }
         return null;
       };
-      anchor=(topBar?findIn(topBar,'button, a, [role="button"]'):null)||findIn(document,'button, a, [role="button"]')||(topBar?findIn(topBar,'div'):null);
+      anchor=(topBar?findIn(topBar,'button, a, [role="button"]'):null)||findIn(document,'button, a, [role="button"], span, div')||(topBar?findIn(topBar,'div'):null);
       triggerAnchor=anchor;
     }
     const chip=shadow.querySelector('.quota'),list=shadow.querySelector('.quota-list');
@@ -372,20 +372,20 @@
       }
       trigger.hidden=false;
       let leftmostLeft=r.left;
-      const topBarEl=document.querySelector('.agy-shell > .shrink-0');
+      const topBarEl=anchor.parentElement?.parentElement||document.querySelector('.agy-shell > .shrink-0');
       if(topBarEl){
-        const minClusterX=Math.max(60,Math.round(r.left-220));
-        for(const el of topBarEl.querySelectorAll('button, a, [role="button"]')){
+        const minClusterX=Math.max(40,Math.round(r.left-220));
+        for(const el of topBarEl.querySelectorAll('button, a, [role="button"], [aria-haspopup]')){
           if(el===anchor||el.contains(anchor)||anchor.contains(el))continue;
           const er=el.getBoundingClientRect();
-          if(er.top>=0&&er.top<60&&er.height>8&&er.width>8&&er.left>minClusterX&&er.right<=r.left+8){
+          if(er.top>=0&&er.top<90&&er.height>8&&er.width>8&&er.left>minClusterX&&er.right<=r.left+8){
             leftmostLeft=Math.min(leftmostLeft,er.left);
           }
         }
       }
       trigger.style.right=Math.round(window.innerWidth-leftmostLeft+8)+'px';
       const targetTop=Math.round(r.top+(r.height-25)/2);
-      if(targetTop>=0&&targetTop<40)trigger.style.top=targetTop+'px';
+      if(targetTop>=0&&targetTop<70)trigger.style.top=targetTop+'px';
     }else{
       needsPosSync=true;
       trigger.hidden=false;
