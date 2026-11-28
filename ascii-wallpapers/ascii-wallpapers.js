@@ -360,19 +360,27 @@
       anchor=(topBar?findIn(topBar,'button, a, [role="button"]'):null)||findIn(document,'button, a, [role="button"]')||(topBar?findIn(topBar,'div'):null);
       triggerAnchor=anchor;
     }
+    const chip=shadow.querySelector('.quota'),list=shadow.querySelector('.quota-list');
     if(anchor){
       r=r||anchor.getBoundingClientRect();
+      const sidePanel=document.querySelector('[data-side-panel-body]');
+      const sidePanelOpen=!!(sidePanel&&sidePanel.offsetWidth>0)||(window.innerWidth-r.right)>280;
+      if(sidePanelOpen){
+        trigger.hidden=true;
+        if(chip)chip.hidden=true;
+        quotaList(false);
+        return;
+      }
+      trigger.hidden=false;
       let leftmostLeft=r.left;
       const topBarEl=document.querySelector('.agy-shell > .shrink-0');
       if(topBarEl){
-        const minClusterX=Math.max(180,Math.round(window.innerWidth*0.35));
+        const minClusterX=Math.max(60,Math.round(r.left-220));
         for(const el of topBarEl.querySelectorAll('button, a, [role="button"]')){
           if(el===anchor||el.contains(anchor)||anchor.contains(el))continue;
           const er=el.getBoundingClientRect();
-          if(er.top>=0&&er.top<60&&er.height>10&&er.width>10&&er.left>minClusterX&&er.right<=r.left+6){
-            if(/Restart|Update/i.test(el.textContent||'')||(r.left-er.right)<220){
-              leftmostLeft=Math.min(leftmostLeft,er.left);
-            }
+          if(er.top>=0&&er.top<60&&er.height>8&&er.width>8&&er.left>minClusterX&&er.right<=r.left+8){
+            leftmostLeft=Math.min(leftmostLeft,er.left);
           }
         }
       }
@@ -380,15 +388,19 @@
       const targetTop=Math.round(r.top+(r.height-25)/2);
       if(targetTop>=0&&targetTop<40)trigger.style.top=targetTop+'px';
     }else{
+      trigger.hidden=false;
       trigger.style.right=isMac?'200px':'155px';
       trigger.style.top='5px';
     }
-    const chip=shadow.querySelector('.quota'),list=shadow.querySelector('.quota-list');
-    if(chip&&!chip.hidden){
-      const vw=window.innerWidth||1200,tr=trigger.getBoundingClientRect();chip.style.top=Math.round(tr.top)+'px';chip.style.right=Math.round(vw-tr.left+4)+'px';
-      chip.style.maxWidth=Math.max(80,Math.round(tr.left-220))+'px';
-      const c=chip.getBoundingClientRect(),listW=Math.max(list.getBoundingClientRect?.().width||0,300);
-      list.style.top=Math.round(c.bottom+6)+'px';list.style.right=Math.min(Math.max(8,Math.round(vw-c.right)),Math.max(8,Math.round(vw-Math.min(listW,vw-16)-8)))+'px';
+    if(chip){
+      const low=quota.reduce((a,g)=>!a||g.left<a.left?g:a,null);
+      chip.hidden=!prefs.quota||(!low&&!quotaFailed);
+      if(!chip.hidden){
+        const vw=window.innerWidth||1200,tr=trigger.getBoundingClientRect();chip.style.top=Math.round(tr.top)+'px';chip.style.right=Math.round(vw-tr.left+4)+'px';
+        chip.style.maxWidth=Math.max(80,Math.round(tr.left-120))+'px';
+        const c=chip.getBoundingClientRect(),listW=Math.max(list.getBoundingClientRect?.().width||0,300);
+        list.style.top=Math.round(c.bottom+6)+'px';list.style.right=Math.min(Math.max(8,Math.round(vw-c.right)),Math.max(8,Math.round(vw-Math.min(listW,vw-16)-8)))+'px';
+      }
     }
   }
   function markStickyHeaders(force=false){
@@ -618,12 +630,18 @@
       let shouldMount=!shell?.isConnected||!canvas?.isConnected;
       for(const r of records){
         if(needsModeSync&&needsPosSync&&needsStickySync)break;
+        if(r.removedNodes?.length){
+          for(const n of r.removedNodes){
+            if(n.nodeType!==1)continue;
+            if(n.matches?.('[data-side-panel-body]')||n.querySelector?.('[data-side-panel-body]')||(topBar&&topBar.contains(r.target)))needsPosSync=true;
+          }
+        }
         if(!r.addedNodes?.length)continue;
         for(const n of r.addedNodes){
           if(n.nodeType!==1)continue;
           const cls=typeof n.className==='string'?n.className:'';
           if(cls.includes('dark')||cls.includes('light')||n.querySelector?.('.dark,.light'))needsModeSync=true;
-          if(!topBar||!topBar.isConnected||topBar.contains(n)||n.contains?.(topBar))needsPosSync=true;
+          if(!topBar||!topBar.isConnected||topBar.contains(n)||n.contains?.(topBar)||n.matches?.('[data-side-panel-body]')||n.querySelector?.('[data-side-panel-body]'))needsPosSync=true;
           if(!sb||!sb.isConnected||sb.contains(n)||n.contains?.(sb))needsStickySync=true;
           if(needsModeSync&&needsPosSync&&needsStickySync)break;
         }
