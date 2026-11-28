@@ -363,9 +363,7 @@
     const chip=shadow.querySelector('.quota'),list=shadow.querySelector('.quota-list');
     if(anchor){
       r=r||anchor.getBoundingClientRect();
-      const sidePanel=document.querySelector('[data-side-panel-body]');
-      const spRect=sidePanel?sidePanel.getBoundingClientRect():null;
-      const sidePanelOpen=!!(spRect&&spRect.width>40&&spRect.height>40);
+      const sidePanelOpen=(window.innerWidth-r.right)>300;
       if(sidePanelOpen){
         trigger.hidden=true;
         if(chip)chip.hidden=true;
