@@ -343,6 +343,15 @@
     const text=menu.textContent||'';
     if(!(/Rename/.test(text)&&/Plugins/.test(text)))return;
     const sample=items[items.length-1];
+    const sep=menu.querySelector('[role="separator"]');
+    if(sep){
+      menu.appendChild(sep.cloneNode(true));
+    }else{
+      const hr=document.createElement('div');
+      hr.setAttribute('role','separator');
+      hr.style.cssText='height:1px;margin:4px 0;background:color-mix(in srgb,var(--border,currentColor) 45%,transparent)';
+      menu.appendChild(hr);
+    }
     const item=document.createElement('div');
     item.setAttribute('role','menuitem');
     item.setAttribute('tabindex','-1');
@@ -350,6 +359,8 @@
     item.className=sample.className;
     item.style.cursor='pointer';
     item.innerHTML='<span style="display:inline-flex;align-items:center;gap:8px">'+paletteIcon+'<span>Themes</span></span>';
+    item.addEventListener('pointerenter',()=>item.setAttribute('data-highlighted',''));
+    item.addEventListener('pointerleave',()=>item.removeAttribute('data-highlighted'));
     item.addEventListener('click',e=>{
       e.preventDefault();
       e.stopPropagation();
@@ -453,6 +464,7 @@
         body[data-aw-theme] .agy-row-actions button:hover{background:color-mix(in srgb,${t.fg} 14%,transparent)!important;color:${t.fg}!important}
         body[data-aw-theme] .agy-sidebar-row:hover > div:nth-child(2),body[data-aw-theme] .agy-sidebar-row.bg-sidebar-secondary > div:nth-child(2),body[data-aw-theme] .agy-sidebar-row[data-active="true"] > div:nth-child(2){padding-right:76px!important;transition:padding-right .15s ease-out}
         body[data-aw-theme] .surface-opaque,body[data-aw-theme] .border-menu-border,body[data-aw-theme] [role="menu"],body[data-aw-theme] [data-radix-menu-content]{background-color:color-mix(in srgb,${t.panel} 92%,transparent)!important;backdrop-filter:blur(12px)!important;-webkit-backdrop-filter:blur(12px)!important;border:1px solid color-mix(in srgb,${t.border} 45%,transparent)!important;box-shadow:0 12px 36px rgba(0,0,0,0.45)!important;border-radius:8px!important}
+        body[data-aw-theme] [data-aw-menu-item]:hover{background-color:color-mix(in srgb,${t.fg} 12%,transparent)!important;color:${t.fg}!important;border-radius:6px}
         body[data-aw-theme] .agy-sheet [class*="pt-[30vh]"]{padding-top:0!important;justify-content:flex-end!important;padding-bottom:24px!important}
         body[data-aw-theme] .surface-composer{background:color-mix(in srgb,${t.border} 40%,transparent)!important;border:1px solid color-mix(in srgb,${t.border} 50%,transparent)!important;box-shadow:0 8px 24px rgba(0,0,0,0.22),0 0 0 1px color-mix(in srgb,${t.accent} 20%,transparent)!important;backdrop-filter:blur(8px)!important;-webkit-backdrop-filter:blur(8px)!important;color:var(--foreground);text-shadow:none}
         body[data-aw-theme] .surface-composer-card{background:color-mix(in srgb,${t.card} 85%,transparent)!important;box-shadow:none!important}
@@ -484,6 +496,7 @@
         body[data-aw-theme] .agy-row-actions button:hover{background:color-mix(in srgb,${t.fg} 14%,transparent)!important;color:${t.fg}!important}
         body[data-aw-theme] .agy-sidebar-row:hover > div:nth-child(2),body[data-aw-theme] .agy-sidebar-row.bg-sidebar-secondary > div:nth-child(2),body[data-aw-theme] .agy-sidebar-row[data-active="true"] > div:nth-child(2){padding-right:76px!important;transition:padding-right .15s ease-out}
         body[data-aw-theme] .surface-opaque,body[data-aw-theme] .border-menu-border,body[data-aw-theme] [role="menu"],body[data-aw-theme] [data-radix-menu-content]{background-color:color-mix(in srgb,${t.panel} 92%,transparent)!important;backdrop-filter:blur(12px)!important;-webkit-backdrop-filter:blur(12px)!important;border:1px solid color-mix(in srgb,${t.border} 45%,transparent)!important;box-shadow:0 12px 36px rgba(0,0,0,0.45)!important;border-radius:8px!important}
+        body[data-aw-theme] [data-aw-menu-item]:hover{background-color:color-mix(in srgb,${t.fg} 12%,transparent)!important;color:${t.fg}!important;border-radius:6px}
         body[data-aw-theme] .agy-sheet [class*="pt-[30vh]"]{padding-top:0!important;justify-content:flex-end!important;padding-bottom:24px!important}
         @media(max-width:900px){body[data-aw-theme] .agy-shell{--max-conversation-width:100%!important}}
         body[data-aw-theme] .agy-sheet{text-shadow:0 1px 4px ${t.light?t.floor:t.sky}}body[data-aw-theme] .surface-composer{text-shadow:none}body[data-aw-theme] .agy-user-bubble{color:var(--foreground);text-shadow:none}
