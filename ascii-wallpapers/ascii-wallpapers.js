@@ -364,7 +364,8 @@
     if(anchor){
       r=r||anchor.getBoundingClientRect();
       const sidePanel=document.querySelector('[data-side-panel-body]');
-      const sidePanelOpen=!!(sidePanel&&sidePanel.offsetWidth>0)||(window.innerWidth-r.right)>280;
+      const spRect=sidePanel?sidePanel.getBoundingClientRect():null;
+      const sidePanelOpen=!!(spRect&&spRect.width>40&&spRect.height>40);
       if(sidePanelOpen){
         trigger.hidden=true;
         if(chip)chip.hidden=true;
