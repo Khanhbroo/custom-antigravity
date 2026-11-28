@@ -336,7 +336,7 @@
   function select(id){prefs.theme=id;apply();save();}
   function label(t=prefs.theme==='off'?null:current()){shadow.querySelector('.current').textContent=t?t.name:'Original';shadow.querySelector('.kind').textContent=t?(t.light?'Light':'Dark'):'Antigravity';}
   function positionTrigger(force=false){
-    if(!shadow||(!force&&!needsPosSync))return;
+    if(!shadow||(!force&&!needsPosSync&&triggerAnchor?.isConnected))return;
     needsPosSync=false;
     const trigger=shadow.querySelector('.trigger');
     if(!trigger)return;
@@ -387,6 +387,7 @@
       const targetTop=Math.round(r.top+(r.height-25)/2);
       if(targetTop>=0&&targetTop<40)trigger.style.top=targetTop+'px';
     }else{
+      needsPosSync=true;
       trigger.hidden=false;
       trigger.style.right=isMac?'200px':'155px';
       trigger.style.top='5px';
