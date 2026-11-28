@@ -261,6 +261,7 @@ ${START_MARKER}
       const rect = el.isContentEditable ? getContentEditableCaretRect(el) : getInputCaretRect(el);
       if (!rect || !Number.isFinite(rect.left) || !Number.isFinite(rect.top) || rect.height <= 0) {
         hideCaret();
+        if (el.isContentEditable) setTimeout(() => { if (document.activeElement === el) scheduleUpdate(false); }, 32);
         return;
       }
 
@@ -336,6 +337,9 @@ ${START_MARKER}
     }, { capture: true, passive: true });
     window.addEventListener('resize', () => {
       cachedStyleKey = '';
+      if (isEditable(document.activeElement)) scheduleUpdate(false);
+    }, { passive: true });
+    window.addEventListener('focus', () => {
       if (isEditable(document.activeElement)) scheduleUpdate(false);
     }, { passive: true });
   }
