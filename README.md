@@ -32,7 +32,7 @@
 | **🎨 50 Live ASCII Wallpapers** | 22 light & 28 dark animated text-art scenes (*Aurora, Koi Pond, Night Rain, Starry Catnap, Digital Rain, Retro Sunset...*) with whole-app recoloring, agent reactivity, and a titlebar model quota monitor. |
 | **🔤 Typography (`JetBrains Mono`)** | Clean `JetBrains Mono` (`14px`) across the entire UI using natural CSS inheritance (no `*` selector, keeping long conversations fast). |
 | **⚡ Smooth Caret Animation** | GPU-accelerated caret gliding (`translate3d`), `expand` blink (`scaleY`), dynamic `caret-color` matching, and scoped scroll listeners. |
-| **🛠️ Custom UI Fixes** | Fixed sticky sidebar headers (`Projects`) so scrolled items never bleed through, and smart titlebar anchoring so `Themes` / `Quota` never cover `Restart to Update`. |
+| **🛠️ Custom UI Fixes** | Fixed sticky sidebar headers (`Projects`) so scrolled items never bleed through, moved **Themes** cleanly into the `⋮` three-dots menu (works on both New Conversations & active chats, never overlapping `Open IDE` or `Restart to Update`), and fixed smooth caret recovery on window focus. |
 | **🚀 Performance Tuned** | Optimized 20 FPS / `1.25x` DPR canvas, reduced GPU `backdrop-filter` blur passes, single-layer `text-shadow`, and zero-reflow `WeakSet` DOM observers (0% overhead during chat streaming). |
 | **🛡️ Safe & Reversible** | Verifies archive integrity hashes before patching and maintains clean backups (`app.asar.ascii-wallpapers.backup` & `app.asar.font-backup`). |
 
@@ -141,7 +141,11 @@ sudo AGY_ASAR_PATH="/opt/google-antigravity/resources/app.asar" npm run apply
 
 Reopen Antigravity after running `npm run apply`:
 
-- **Open Theme Picker:** Click **Themes** in the titlebar, press **`Ctrl + Alt + W`** (Windows/Linux) or **`Cmd + Option + W`** (macOS)
+- **Open Theme Picker:** Click the **`⋮` (three-dots) menu** in the top-right corner → **`Themes`** (available on both New Conversations and active chats), or press **`Ctrl + Alt + W`** (Windows/Linux) / **`Cmd + Option + W`** (macOS).
+
+<p align="center">
+  <img src="./assets/menu-themes.png" alt="Themes option inside the three-dots menu" width="280" />
+</p>
 - **Quick Slash Commands in Chat Composer:**
   - `/theme` — Open the theme picker
   - `/theme catnap` — Switch directly to a theme by name
