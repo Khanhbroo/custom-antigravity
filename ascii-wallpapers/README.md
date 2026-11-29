@@ -4,7 +4,7 @@ Live, animated backgrounds for the [Antigravity](https://antigravity.google) des
 
 **[Watch the demo and see the themes →](https://mix4o445.github.io/antigravity-ascii-wallpapers/)**
 
-![Jellyfish theme with the picker open](assets/picker.jpg)
+![Jellyfish theme with the picker open](../assets/picker.jpg)
 
 > Unofficial community mod. Not affiliated with or endorsed by Google. It patches your local copy of the app (with a verified backup), so use it at your own risk.
 
@@ -22,8 +22,8 @@ Live, animated backgrounds for the [Antigravity](https://antigravity.google) des
 
 | | | |
 |---|---|---|
-| ![Aurora](assets/aurora.jpg) | ![Ember Dunes](assets/dunes.jpg) | ![Koi Pond](assets/koi.jpg) |
-| ![Sakura](assets/sakura.jpg) | ![Night Rain](assets/rain.jpg) | ![Retro Sunset](assets/retro.jpg) |
+| ![Aurora](../assets/aurora.jpg) | ![Ember Dunes](../assets/dunes.jpg) | ![Koi Pond](../assets/koi.jpg) |
+| ![Sakura](../assets/sakura.jpg) | ![Night Rain](../assets/rain.jpg) | ![Retro Sunset](../assets/retro.jpg) |
 
 ## Requirements
 

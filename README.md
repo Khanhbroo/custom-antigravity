@@ -146,7 +146,8 @@ Reopen Antigravity after running `npm run apply`:
 <p align="center">
   <img src="./assets/menu-themes.png" alt="Themes option inside the three-dots menu" width="280" />
 </p>
-- **Quick Slash Commands in Chat Composer:**
+
+- **Quick Slash Commands in Chat Composer:** (press `Esc` first if autocomplete pops up, then `Enter`)
   - `/theme` — Open the theme picker
   - `/theme catnap` — Switch directly to a theme by name
   - `/theme random` — Pick a random theme
