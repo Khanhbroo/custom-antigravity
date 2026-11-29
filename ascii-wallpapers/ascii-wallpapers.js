@@ -341,7 +341,7 @@
     const items=menu.querySelectorAll('[role="menuitem"]');
     if(!items.length)return;
     const text=menu.textContent||'';
-    if(!(/Rename/.test(text)&&/Plugins/.test(text)))return;
+    if(!/Plugins/.test(text))return;
     const sample=items[items.length-1];
     const sep=menu.querySelector('[role="separator"]');
     if(sep){
