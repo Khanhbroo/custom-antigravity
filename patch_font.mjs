@@ -116,9 +116,21 @@ ${START_MARKER}
     let cachedColor = '#a78bfa';
     let cachedLineH = 18;
     let blinkTimer = null;
+    let retryTimer = null;
+    let retryIdx = 0;
+    let resizeObs = null;
     let mirror = null;
     let rafId = 0;
     let pendingTyping = false;
+    const RETRY_DELAYS = [16, 48, 120, 250];
+
+    function clearRetries() {
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      retryIdx = 0;
+    }
 
     function ensureCaretEl() {
       if (!caretEl || !caretEl.isConnected) {
@@ -134,6 +146,8 @@ ${START_MARKER}
     }
 
     function hideCaret() {
+      clearTimeout(blinkTimer);
+      blinkTimer = null;
       if (activeEl) {
         activeEl.classList.remove('agy-caret-hidden');
       }
@@ -144,16 +158,48 @@ ${START_MARKER}
       isVisible = false;
     }
 
+    function getDeepActiveElement() {
+      let el = document.activeElement;
+      while (el && el.shadowRoot && el.shadowRoot.activeElement) {
+        el = el.shadowRoot.activeElement;
+      }
+      return el;
+    }
+
+    function isOpaqueColor(color) {
+      if (!color || color === 'auto' || color === 'transparent') return false;
+      const m = color.match(/^rgba?\([^)]+,\s*([0-9.]+)\)$/i);
+      return !m || parseFloat(m[1]) > 0.05;
+    }
+
+    function isSaneRect(r, elRect) {
+      if (!r || !Number.isFinite(r.left) || !Number.isFinite(r.top) || !Number.isFinite(r.height) || r.height <= 0) {
+        return false;
+      }
+      // Chromium can return (0, 0) for collapsed ranges inside empty blocks; reject bogus origin rects.
+      if (Math.abs(r.left) < 1 && Math.abs(r.top) < 1 && (elRect.left > 20 || elRect.top > 20)) {
+        return false;
+      }
+      return (
+        r.left >= elRect.left - 8 &&
+        r.left <= elRect.right + 16 &&
+        r.top >= elRect.top - 8 &&
+        r.top <= elRect.bottom + 8
+      );
+    }
+
     function syncMirrorStyles(el) {
-      const key = el.tagName + ':' + el.clientWidth + ':' + el.clientHeight + ':' + el.className;
+      const themeId = (document.body && document.body.dataset && document.body.dataset.awTheme) || '';
+      const cleanClass = typeof el.className === 'string' ? el.className.replace(/\bagy-caret-hidden\b/g, '').trim() : '';
+      const key = el.tagName + ':' + el.clientWidth + ':' + el.clientHeight + ':' + cleanClass + ':' + themeId;
       if (key === cachedStyleKey && mirror) return;
       cachedStyleKey = key;
 
       el.classList.remove('agy-caret-hidden');
       const cs = getComputedStyle(el);
       let color = cs.caretColor;
-      if (!color || color === 'auto' || color === 'transparent' || color === 'rgba(0, 0, 0, 0)') {
-        color = cs.color || '#a78bfa';
+      if (!isOpaqueColor(color)) {
+        color = isOpaqueColor(cs.color) ? cs.color : '#a78bfa';
       }
       cachedColor = color;
       cachedLineH = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.35 || 18;
@@ -165,7 +211,7 @@ ${START_MARKER}
         mirror.style.pointerEvents = 'none';
         mirror.style.top = '-9999px';
         mirror.style.left = '-9999px';
-        document.body.appendChild(mirror);
+        (document.body || document.documentElement).appendChild(mirror);
       }
 
       const props = [
@@ -196,41 +242,80 @@ ${START_MARKER}
       mirror.appendChild(marker);
 
       const elRect = el.getBoundingClientRect();
-      const markerTop = marker.offsetTop - el.scrollTop;
-      const markerLeft = marker.offsetLeft - el.scrollLeft;
+      const markerTop = el.clientTop + marker.offsetTop - el.scrollTop;
+      const markerLeft = el.clientLeft + marker.offsetLeft - el.scrollLeft;
       const h = Math.min(Math.max(marker.offsetHeight || cachedLineH, 14), cachedLineH * 1.25);
-
-      return {
+      const rect = {
         left: elRect.left + markerLeft,
         top: elRect.top + markerTop,
         height: h
       };
+      return isSaneRect(rect, elRect) ? rect : null;
     }
 
     function getContentEditableCaretRect(el) {
-      const sel = window.getSelection();
+      const root = el.getRootNode ? el.getRootNode() : document;
+      const sel = (root && typeof root.getSelection === 'function') ? root.getSelection() : window.getSelection();
       if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return null;
+      if (sel.anchorNode && !el.contains(sel.anchorNode)) return null;
+
       syncMirrorStyles(el);
+      const elRect = el.getBoundingClientRect();
       const range = sel.getRangeAt(0).cloneRange();
       range.collapse(true);
+
       const rects = range.getClientRects();
-      if (rects.length > 0 && rects[0].height > 0) {
-        return { left: rects[0].left, top: rects[0].top, height: rects[0].height };
+      for (let i = 0; i < rects.length; i++) {
+        const candidate = { left: rects[i].left, top: rects[i].top, height: rects[i].height };
+        if (isSaneRect(candidate, elRect)) return candidate;
       }
+
       const bRect = range.getBoundingClientRect();
-      if (bRect && bRect.height > 0) {
-        return { left: bRect.left, top: bRect.top, height: bRect.height };
+      if (bRect) {
+        const candidate = { left: bRect.left, top: bRect.top, height: bRect.height };
+        if (isSaneRect(candidate, elRect)) return candidate;
       }
-      const span = document.createElement('span');
-      span.textContent = '\\u200b';
-      range.insertNode(span);
-      const r = span.getBoundingClientRect();
-      const parent = span.parentNode;
-      span.remove();
-      if (parent) parent.normalize();
-      if (r && r.height > 0) {
-        return { left: r.left, top: r.top, height: r.height };
+
+      // Measure empty blocks, text ends, or <br> placeholders read-only so Lexical/ProseMirror MutationObservers are never disturbed.
+      const anchor = range.startContainer;
+      if (anchor && anchor.nodeType === 1) {
+        const child = anchor.childNodes[range.startOffset] || anchor.childNodes[range.startOffset - 1];
+        if (child && child.nodeType === 1) {
+          const cr = child.getBoundingClientRect();
+          const candidate = {
+            left: cr.left,
+            top: cr.top,
+            height: cr.height > 0 ? cr.height : cachedLineH
+          };
+          if (isSaneRect(candidate, elRect)) return candidate;
+        } else if (child && child.nodeType === 3 && child.nodeValue && child.nodeValue.length > 0) {
+          const tr = document.createRange();
+          tr.selectNodeContents(child);
+          const trRect = tr.getBoundingClientRect();
+          const candidate = {
+            left: range.startOffset > 0 ? trRect.right : trRect.left,
+            top: trRect.top,
+            height: trRect.height > 0 ? trRect.height : cachedLineH
+          };
+          if (isSaneRect(candidate, elRect)) return candidate;
+        }
       }
+
+      const block = (anchor && (anchor.nodeType === 1 ? anchor : anchor.parentElement)) || el;
+      const br = block.getBoundingClientRect();
+      if (br && br.width > 0 && br.height > 0) {
+        const bcs = getComputedStyle(block);
+        const padL = parseFloat(bcs.paddingLeft) || 0;
+        const padT = parseFloat(bcs.paddingTop) || 0;
+        const lh = parseFloat(bcs.lineHeight) || parseFloat(bcs.fontSize) * 1.35 || cachedLineH;
+        const candidate = {
+          left: br.left + padL,
+          top: br.top + padT,
+          height: Math.min(Math.max(lh, 14), cachedLineH * 1.35)
+        };
+        if (isSaneRect(candidate, elRect)) return candidate;
+      }
+
       return null;
     }
 
@@ -244,10 +329,36 @@ ${START_MARKER}
       return el.isContentEditable;
     }
 
+    function attachResizeObserver(el) {
+      if (typeof ResizeObserver !== 'function') return;
+      if (!resizeObs) {
+        resizeObs = new ResizeObserver(() => {
+          if (activeEl && activeEl === getDeepActiveElement()) {
+            scheduleUpdate(false);
+          }
+        });
+      }
+      resizeObs.disconnect();
+      if (el) resizeObs.observe(el);
+    }
+
+    function scheduleRetry(el) {
+      if (retryTimer || retryIdx >= RETRY_DELAYS.length) return;
+      const delay = RETRY_DELAYS[retryIdx++];
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        if (getDeepActiveElement() === el) {
+          scheduleUpdate(false);
+        }
+      }, delay);
+    }
+
     function updateCaret(isTyping) {
-      const el = document.activeElement;
+      const el = getDeepActiveElement();
       if (!isEditable(el)) {
+        clearRetries();
         hideCaret();
+        if (resizeObs) resizeObs.disconnect();
         activeEl = null;
         return;
       }
@@ -256,15 +367,24 @@ ${START_MARKER}
         if (activeEl) activeEl.classList.remove('agy-caret-hidden');
         activeEl = el;
         cachedStyleKey = '';
+        clearRetries();
+        attachResizeObserver(el);
       }
 
-      const rect = el.isContentEditable ? getContentEditableCaretRect(el) : getInputCaretRect(el);
-      if (!rect || !Number.isFinite(rect.left) || !Number.isFinite(rect.top) || rect.height <= 0) {
+      let rect = null;
+      try {
+        rect = el.isContentEditable ? getContentEditableCaretRect(el) : getInputCaretRect(el);
+      } catch {
+        rect = null;
+      }
+
+      if (!rect) {
         hideCaret();
-        if (el.isContentEditable) setTimeout(() => { if (document.activeElement === el) scheduleUpdate(false); }, 32);
+        if (el.isContentEditable) scheduleRetry(el);
         return;
       }
 
+      clearRetries();
       el.classList.add('agy-caret-hidden');
 
       const c = ensureCaretEl();
@@ -291,7 +411,8 @@ ${START_MARKER}
         c.classList.remove('blinking');
         clearTimeout(blinkTimer);
         blinkTimer = setTimeout(() => {
-          if (caretEl && activeEl === document.activeElement) {
+          blinkTimer = null;
+          if (caretEl && activeEl === getDeepActiveElement()) {
             caretEl.classList.add('blinking');
           }
         }, 420);
@@ -313,9 +434,14 @@ ${START_MARKER}
 
     document.addEventListener('focusin', () => scheduleUpdate(false), true);
     document.addEventListener('focusout', () => setTimeout(() => {
-      if (!isEditable(document.activeElement)) hideCaret();
+      if (!isEditable(getDeepActiveElement())) {
+        clearRetries();
+        hideCaret();
+      }
     }, 30), true);
     document.addEventListener('input', () => scheduleUpdate(true), true);
+    document.addEventListener('compositionupdate', () => scheduleUpdate(true), true);
+    document.addEventListener('compositionend', () => scheduleUpdate(true), true);
     document.addEventListener('paste', () => {
       setTimeout(() => {
         cachedStyleKey = '';
@@ -325,22 +451,26 @@ ${START_MARKER}
     document.addEventListener('keydown', () => scheduleUpdate(true), true);
     document.addEventListener('keyup', () => scheduleUpdate(true), true);
     document.addEventListener('mouseup', () => {
-      if (isEditable(document.activeElement)) scheduleUpdate(false);
+      if (isEditable(getDeepActiveElement())) scheduleUpdate(false);
     }, true);
     document.addEventListener('selectionchange', () => {
-      if (isEditable(document.activeElement)) scheduleUpdate(false);
+      if (isEditable(getDeepActiveElement())) scheduleUpdate(false);
     }, true);
     document.addEventListener('scroll', (e) => {
-      if (activeEl && isEditable(document.activeElement) && (e.target === activeEl || (e.target && e.target.contains && e.target.contains(activeEl)))) {
+      const current = getDeepActiveElement();
+      if (activeEl && isEditable(current) && (e.target === activeEl || (e.target && e.target.contains && e.target.contains(activeEl)))) {
         scheduleUpdate(false);
       }
     }, { capture: true, passive: true });
     window.addEventListener('resize', () => {
       cachedStyleKey = '';
-      if (isEditable(document.activeElement)) scheduleUpdate(false);
+      if (isEditable(getDeepActiveElement())) scheduleUpdate(false);
     }, { passive: true });
     window.addEventListener('focus', () => {
-      if (isEditable(document.activeElement)) scheduleUpdate(false);
+      if (isEditable(getDeepActiveElement())) scheduleUpdate(false);
+    }, { passive: true });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && isEditable(getDeepActiveElement())) scheduleUpdate(false);
     }, { passive: true });
   }
 
