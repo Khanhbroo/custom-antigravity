@@ -30,7 +30,8 @@
 | Module | What You Get |
 | :--- | :--- |
 | **🎨 50 Live ASCII Wallpapers** | 22 light & 28 dark animated text-art scenes (*Aurora, Koi Pond, Night Rain, Starry Catnap, Digital Rain, Retro Sunset...*) with whole-app recoloring, agent reactivity, and a titlebar model quota monitor. |
-| **🔤 Typography (`JetBrains Mono`)** | Clean `JetBrains Mono` (`14px`) across the entire UI using natural CSS inheritance (no `*` selector, keeping long conversations fast) while preserving the native chat cursor so it never disappears. *(Opt-in smooth caret available via `--smooth-caret` or `AGY_SMOOTH_CARET=1`.)* |
+| **🔤 Typography (`JetBrains Mono`)** | Clean `JetBrains Mono` (`14px`) across the entire UI using natural CSS inheritance (no `*` selector, keeping long conversations fast). |
+| **⚡ Smooth Caret Animation** | GPU-accelerated caret gliding (`translate3d`), `expand` blink (`scaleY`), luminance-checked `caret-color` matching, non-destructive `contenteditable` measurement, and automatic native-cursor fallback (`--no-smooth-caret` to disable). |
 | **🛠️ Custom UI Fixes** | Fixed sticky sidebar headers (`Projects`) so scrolled items never bleed through, and moved **Themes** cleanly into the `⋮` three-dots menu (works on both New Conversations & active chats, never overlapping `Open IDE` or `Restart to Update`). |
 | **🚀 Performance Tuned** | Optimized 20 FPS / `1.25x` DPR canvas, reduced GPU `backdrop-filter` blur passes, single-layer `text-shadow`, and zero-reflow `WeakSet` DOM observers (0% overhead during chat streaming). |
 | **🛡️ Safe & Reversible** | Verifies archive integrity hashes before patching and maintains clean backups (`app.asar.ascii-wallpapers.backup` & `app.asar.font-backup`). |
@@ -158,8 +159,8 @@ Reopen Antigravity after running `npm run apply`:
 
 | Command | Description |
 | :--- | :--- |
-| `npm run apply` | Full install/re-apply (**ASCII Wallpapers + JetBrains Mono**, native chat cursor preserved; pass `-- --smooth-caret` or set `AGY_SMOOTH_CARET=1` to enable custom smooth caret) |
-| `npm run apply:font` | Apply **only** `JetBrains Mono` font (without wallpapers) |
+| `npm run apply` | Full install/re-apply (**ASCII Wallpapers + JetBrains Mono + Smooth Caret**; pass `-- --no-smooth-caret` or set `AGY_SMOOTH_CARET=0` to keep native cursor only) |
+| `npm run apply:font` | Apply **only** `JetBrains Mono` font & smooth caret (without wallpapers) |
 | `npm run revert` | Restore Antigravity back to its clean stock `app.asar` |
 | `npm run status` | Check detected Antigravity version and current patch status |
 | `npm run verify` | Dry-run archive rebuild & integrity hash check (modifies no files) |

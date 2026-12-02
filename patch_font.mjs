@@ -46,8 +46,8 @@ function stripExistingPatch(content) {
   return content;
 }
 
-/** Build the font injector snippet, keeping the native chat cursor intact by default. */
-function buildSnippet(cssText, { smoothCaret = false } = {}) {
+/** Build the font + smooth-caret injector snippet (`--no-smooth-caret` keeps native cursor only). */
+function buildSnippet(cssText, { smoothCaret = true } = {}) {
   const serializedCss = JSON.stringify(cssText);
   const caretBlock = smoothCaret
     ? `
@@ -56,6 +56,8 @@ function buildSnippet(cssText, { smoothCaret = false } = {}) {
       caret-color: transparent !important;
     }
     #agy-smooth-caret {
+      display: block !important;
+      visibility: visible !important;
       position: fixed;
       top: 0;
       left: 0;
@@ -70,6 +72,7 @@ function buildSnippet(cssText, { smoothCaret = false } = {}) {
         opacity 100ms ease;
     }
     #agy-smooth-caret-bar {
+      display: block !important;
       width: 100%;
       height: 100%;
       border-radius: 1.5px;
@@ -79,8 +82,8 @@ function buildSnippet(cssText, { smoothCaret = false } = {}) {
       animation: agy-caret-expand 1.05s cubic-bezier(0.4, 0, 0.2, 1) infinite;
     }
     @keyframes agy-caret-expand {
-      0%, 38% { transform: scaleY(1); opacity: 1; }
-      50%, 88% { transform: scaleY(0.15); opacity: 0.35; }
+      0%, 40% { transform: scaleY(1); opacity: 1; }
+      52%, 86% { transform: scaleY(0.18); opacity: 0.35; }
       100% { transform: scaleY(1); opacity: 1; }
     }
   \`;`
@@ -209,12 +212,34 @@ ${caretStyleInject}
 
     function isOpaqueColor(color) {
       if (!color || color === 'auto' || color === 'transparent') return false;
-      const m = color.match(/^rgba?\([^)]+,\s*([0-9.]+)\)$/i);
-      return !m || parseFloat(m[1]) > 0.05;
+      const commaAlpha = color.match(/^rgba?\\([^)]+,\\s*([0-9.]+)\\)$/i);
+      if (commaAlpha) return parseFloat(commaAlpha[1]) > 0.1;
+      const slashAlpha = color.match(/\\/\\s*([0-9.]+)(%)?\\s*\\)$/);
+      if (slashAlpha) {
+        const val = parseFloat(slashAlpha[1]);
+        return slashAlpha[2] ? val > 10 : val > 0.1;
+      }
+      return true;
+    }
+
+    function isDarkSurface() {
+      const b = document.body;
+      if (b && b.dataset && b.dataset.awMode) return b.dataset.awMode === 'dark';
+      if (b && (b.classList.contains('dark') || b.classList.contains('dark-theme'))) return true;
+      if (b && (b.classList.contains('light') || b.classList.contains('light-theme'))) return false;
+      return Boolean(document.querySelector('#root .dark')) && !document.querySelector('#root .light');
+    }
+
+    function isReadableCaretColor(color) {
+      if (!isOpaqueColor(color)) return false;
+      const rgb = color.match(/^rgba?\\(\\s*([0-9.]+)[\\s,]+([0-9.]+)[\\s,]+([0-9.]+)/i);
+      if (!rgb) return true;
+      const lum = 0.299 * parseFloat(rgb[1]) + 0.587 * parseFloat(rgb[2]) + 0.114 * parseFloat(rgb[3]);
+      return isDarkSurface() ? lum >= 45 : lum <= 215;
     }
 
     function isSaneRect(r, elRect) {
-      if (!r || !Number.isFinite(r.left) || !Number.isFinite(r.top) || !Number.isFinite(r.height) || r.height <= 0) {
+      if (!r || !Number.isFinite(r.left) || !Number.isFinite(r.top) || !Number.isFinite(r.height) || r.height < 6) {
         return false;
       }
       // Chromium can return (0, 0) for collapsed ranges inside empty blocks; reject bogus origin rects.
@@ -231,16 +256,22 @@ ${caretStyleInject}
 
     function syncMirrorStyles(el) {
       const themeId = (document.body && document.body.dataset && document.body.dataset.awTheme) || '';
-      const cleanClass = typeof el.className === 'string' ? el.className.replace(/\bagy-caret-hidden\b/g, '').trim() : '';
-      const key = el.tagName + ':' + el.clientWidth + ':' + el.clientHeight + ':' + cleanClass + ':' + themeId;
+      const modeId = (document.body && document.body.dataset && document.body.dataset.awMode) || '';
+      const cleanClass = typeof el.className === 'string' ? el.className.replace(/\\bagy-caret-hidden\\b/g, '').trim() : '';
+      const key = el.tagName + ':' + el.clientWidth + ':' + el.clientHeight + ':' + cleanClass + ':' + themeId + ':' + modeId;
       if (key === cachedStyleKey && mirror) return;
       cachedStyleKey = key;
 
       el.classList.remove('agy-caret-hidden');
       const cs = getComputedStyle(el);
       let color = cs.caretColor;
-      if (!isOpaqueColor(color)) {
-        color = isOpaqueColor(cs.color) ? cs.color : '#a78bfa';
+      if (!isReadableCaretColor(color)) {
+        if (isReadableCaretColor(cs.color)) {
+          color = cs.color;
+        } else {
+          const bodyColor = document.body ? getComputedStyle(document.body).color : '';
+          color = isReadableCaretColor(bodyColor) ? bodyColor : (isDarkSurface() ? '#e2e8f0' : '#1e293b');
+        }
       }
       cachedColor = color;
       cachedLineH = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.35 || 18;
@@ -320,23 +351,28 @@ ${caretStyleInject}
       // Measure empty blocks, text ends, or <br> placeholders read-only so Lexical/ProseMirror MutationObservers are never disturbed.
       const anchor = range.startContainer;
       if (anchor && anchor.nodeType === 1) {
-        const child = anchor.childNodes[range.startOffset] || anchor.childNodes[range.startOffset - 1];
+        const hasNext = range.startOffset < anchor.childNodes.length;
+        const child = hasNext ? anchor.childNodes[range.startOffset] : anchor.childNodes[range.startOffset - 1];
         if (child && child.nodeType === 1) {
           const cr = child.getBoundingClientRect();
+          const useRight = !hasNext && child.tagName !== 'BR';
           const candidate = {
-            left: cr.left,
+            left: useRight ? cr.right : cr.left,
             top: cr.top,
-            height: cr.height > 0 ? cr.height : cachedLineH
+            height: cr.height >= 6 ? cr.height : cachedLineH
           };
           if (isSaneRect(candidate, elRect)) return candidate;
         } else if (child && child.nodeType === 3 && child.nodeValue && child.nodeValue.length > 0) {
           const tr = document.createRange();
           tr.selectNodeContents(child);
-          const trRect = tr.getBoundingClientRect();
+          const trRects = tr.getClientRects();
+          const trRect = trRects.length > 0
+            ? (hasNext ? trRects[0] : trRects[trRects.length - 1])
+            : tr.getBoundingClientRect();
           const candidate = {
-            left: range.startOffset > 0 ? trRect.right : trRect.left,
+            left: hasNext ? trRect.left : trRect.right,
             top: trRect.top,
-            height: trRect.height > 0 ? trRect.height : cachedLineH
+            height: trRect.height >= 6 ? trRect.height : cachedLineH
           };
           if (isSaneRect(candidate, elRect)) return candidate;
         }
@@ -395,6 +431,13 @@ ${caretStyleInject}
     }
 
     function updateCaret(isTyping) {
+      if (!document.getElementById('agy-smooth-caret-style')) injectStyles();
+      if (typeof document.hasFocus === 'function' && !document.hasFocus()) {
+        clearRetries();
+        hideCaret();
+        return;
+      }
+
       const el = getDeepActiveElement();
       if (!isEditable(el)) {
         clearRetries();
@@ -426,27 +469,33 @@ ${caretStyleInject}
       }
 
       clearRetries();
-      el.classList.add('agy-caret-hidden');
 
       const c = ensureCaretEl();
       const x = Math.round(rect.left);
       const y = Math.round(rect.top);
+      const h = Math.round(Math.min(Math.max(rect.height, cachedLineH * 0.75, 14), cachedLineH * 1.4));
       if (!isVisible) {
         c.style.transition = 'none';
         c.style.transform = 'translate3d(' + x + 'px, ' + y + 'px, 0)';
-        c.style.height = Math.round(rect.height) + 'px';
+        c.style.height = h + 'px';
         void c.offsetWidth;
         c.style.transition = '';
         isVisible = true;
       } else {
         c.style.transform = 'translate3d(' + x + 'px, ' + y + 'px, 0)';
-        c.style.height = Math.round(rect.height) + 'px';
+        c.style.height = h + 'px';
       }
       if (barEl) {
         barEl.style.backgroundColor = cachedColor;
         barEl.style.boxShadow = '0 0 6px ' + cachedColor;
       }
       c.style.opacity = '1';
+      if (c.isConnected && h >= 12) {
+        el.classList.add('agy-caret-hidden');
+      } else {
+        hideCaret();
+        return;
+      }
 
       if (isTyping) {
         c.classList.remove('blinking');
@@ -510,8 +559,17 @@ ${caretStyleInject}
     window.addEventListener('focus', () => {
       if (isEditable(getDeepActiveElement())) scheduleUpdate(false);
     }, { passive: true });
+    window.addEventListener('blur', () => {
+      clearRetries();
+      hideCaret();
+    }, { passive: true });
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && isEditable(getDeepActiveElement())) scheduleUpdate(false);
+      if (document.hidden) {
+        clearRetries();
+        hideCaret();
+      } else if (isEditable(getDeepActiveElement())) {
+        scheduleUpdate(false);
+      }
     }, { passive: true });
   }
 
@@ -533,7 +591,7 @@ ${END_MARKER}
 
 async function run() {
   const args = process.argv.slice(2);
-  const smoothCaret = args.includes('--smooth-caret') || process.env.AGY_SMOOTH_CARET === '1';
+  const smoothCaret = !args.includes('--no-smooth-caret') && process.env.AGY_SMOOTH_CARET !== '0';
   const mode = args.find((a) => !a.startsWith('--')) || 'apply';
 
   if (!fs.existsSync(ASAR_PATH)) {
