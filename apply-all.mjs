@@ -78,11 +78,10 @@ process.stdout.write(statusOut);
 if (/already installed|already contains wallpapers/i.test(statusOut)) {
   console.log('Existing mod detected. Restoring stock archive before re-applying...');
   restoreToStock(asarPath, fontBackup, wallpapersBackup);
-}
-
-if (fs.existsSync(fontBackup)) {
-  fs.rmSync(fontBackup, { force: true });
+} else if (fs.existsSync(fontBackup)) {
+  // Revert standalone font patch first so ascii-wallpapers backs up a clean stock archive.
+  restoreToStock(asarPath, fontBackup, wallpapersBackup);
 }
 
 runNode(wallpapersScript, ['install']);
-runNode(fontScript, []);
+runNode(fontScript, process.argv.slice(2));

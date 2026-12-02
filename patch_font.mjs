@@ -46,13 +46,11 @@ function stripExistingPatch(content) {
   return content;
 }
 
-/** Build the self-contained font + GPU-accelerated smooth-caret injector. */
-function buildSnippet(cssText) {
+/** Build the font injector snippet, keeping the native chat cursor intact by default. */
+function buildSnippet(cssText, { smoothCaret = false } = {}) {
   const serializedCss = JSON.stringify(cssText);
-  return `
-${START_MARKER}
-;(function(){
-  const CSS_TEXT = ${serializedCss};
+  const caretBlock = smoothCaret
+    ? `
   const CARET_CSS = \`
     .agy-caret-hidden {
       caret-color: transparent !important;
@@ -85,7 +83,25 @@ ${START_MARKER}
       50%, 88% { transform: scaleY(0.15); opacity: 0.35; }
       100% { transform: scaleY(1); opacity: 1; }
     }
-  \`;
+  \`;`
+    : '';
+
+  const caretStyleInject = smoothCaret
+    ? `
+    let caretStyle = document.getElementById('agy-smooth-caret-style');
+    if (!caretStyle) {
+      caretStyle = document.createElement('style');
+      caretStyle.id = 'agy-smooth-caret-style';
+      caretStyle.textContent = CARET_CSS;
+      target.appendChild(caretStyle);
+    }`
+    : '';
+
+  if (!smoothCaret) {
+    return `
+${START_MARKER}
+;(function(){
+  const CSS_TEXT = ${serializedCss};
 
   function injectStyles() {
     const target = document.head || document.documentElement;
@@ -97,14 +113,39 @@ ${START_MARKER}
       target.appendChild(fontEl);
     }
     if (fontEl.textContent !== CSS_TEXT) fontEl.textContent = CSS_TEXT;
+  }
 
-    let caretStyle = document.getElementById('agy-smooth-caret-style');
-    if (!caretStyle) {
-      caretStyle = document.createElement('style');
-      caretStyle.id = 'agy-smooth-caret-style';
-      caretStyle.textContent = CARET_CSS;
-      target.appendChild(caretStyle);
+  function boot() {
+    injectStyles();
+    setTimeout(injectStyles, 500);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot, { once: true });
+  } else {
+    boot();
+  }
+})();
+${END_MARKER}
+`;
+  }
+
+  return `
+${START_MARKER}
+;(function(){
+  const CSS_TEXT = ${serializedCss};${caretBlock}
+
+  function injectStyles() {
+    const target = document.head || document.documentElement;
+    if (!target) return;
+    let fontEl = document.getElementById('agy-custom-font-style');
+    if (!fontEl) {
+      fontEl = document.createElement('style');
+      fontEl.id = 'agy-custom-font-style';
+      target.appendChild(fontEl);
     }
+    if (fontEl.textContent !== CSS_TEXT) fontEl.textContent = CSS_TEXT;
+${caretStyleInject}
   }
 
   function installSmoothCaret() {
@@ -491,7 +532,9 @@ ${END_MARKER}
 }
 
 async function run() {
-  const mode = process.argv[2] || 'apply';
+  const args = process.argv.slice(2);
+  const smoothCaret = args.includes('--smooth-caret') || process.env.AGY_SMOOTH_CARET === '1';
+  const mode = args.find((a) => !a.startsWith('--')) || 'apply';
 
   if (!fs.existsSync(ASAR_PATH)) {
     console.error(`Could not find app.asar at: ${ASAR_PATH}`);
@@ -536,14 +579,18 @@ async function run() {
     const cssText = fs.readFileSync(cssSource, 'utf8');
     const rawPreload = fs.readFileSync(preloadPath, 'utf8');
     const cleanedPreload = stripExistingPatch(rawPreload);
-    const nextPreload = cleanedPreload + buildSnippet(cssText);
+    const nextPreload = cleanedPreload + buildSnippet(cssText, { smoothCaret });
 
     fs.writeFileSync(preloadPath, nextPreload, 'utf8');
 
     const tmpAsar = `${ASAR_PATH}.tmp`;
     await asar.createPackage(tmpDir, tmpAsar);
     fs.renameSync(tmpAsar, ASAR_PATH);
-    console.log('Successfully patched font & smooth cursor animation into Antigravity!');
+    console.log(
+      smoothCaret
+        ? 'Successfully patched font & smooth cursor animation into Antigravity!'
+        : 'Successfully patched JetBrains Mono font (native cursor preserved) into Antigravity!'
+    );
   } catch (err) {
     if (err && (err.code === 'EBUSY' || err.code === 'EPERM' || err.code === 'EACCES')) {
       console.error('Permission denied or file is locked. Close Antigravity completely (and run as Administrator on Windows if needed), then try again.');
