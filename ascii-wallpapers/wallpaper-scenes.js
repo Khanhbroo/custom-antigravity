@@ -186,7 +186,26 @@ const drawAsciiScene = (() => {
     return false;
   }
 
+  let customGen = 0;
   const SCENES = {
+    // Your background: the user's image or video, resampled every frame into this character grid by
+    // globalThis.__agyCustomSample (ascii-wallpapers.js). pal is replaced with colours picked from the upload.
+    custom: { pal: ['#262b36', '#3d4659', '#61708c', '#8d9cb8', '#c3cee2', '#eef2f9'], ink: '#000000', inkA: .3,
+      bg(g, w, h, theme) { grad(g, w, h, [[0, theme.sky || '#0b0f16'], [1, theme.floor || '#05070b']]); },
+      pre(t, A, o) {
+        const S = globalThis.__agyCustomSample;
+        this.cols = Math.ceil(A / o.cw); this.rows = Math.ceil(1 / o.ch);
+        this.buf = typeof S === 'function' ? S(this.cols, this.rows, o.cw / o.ch) : null;
+      },
+      f(x, y, t, A, o, i, j) {
+        const b = this.buf;
+        // Nothing uploaded yet: a quiet drifting field.
+        if (!b) { const n = noise(x * 5 + t * .15, y * 5 - t * .05); if (n > .7) { o.v = (n - .7) * 1.8; o.c = 3; } return; }
+        if (i >= b.cols || j >= b.rows) return;
+        const p = j * b.cols + i;
+        o.v = b.lum[p]; o.c = b.idx[p];
+      }
+    },
     clouds: { pal: ['#ffffff', '#f4f9fd', '#cfe1ee', '#ffffff', '#4b7592', '#ecf8ff'], ink: '#8aa8bd', inkA: .42,
       bg(g, w, h) { grad(g, w, h, [[0, '#5aaee6'], [.6, '#a6d6f3'], [1, '#d3eefb']]); glow(g, w * .86, h * .04, h * .8, '#fff6dcd0'); },
       pre(t, A) {
@@ -1080,12 +1099,2516 @@ const drawAsciiScene = (() => {
         // Raked sand: rings around each stone, straight furrows everywhere else.
         const s = dmin < .16 ? Math.sin(dmin * 80) : Math.sin(y * 95 + .5 * Math.sin(x * 2));
         if (s > .55) { o.v = .55; o.c = s > .85 ? 7 : 1; o.g = dmin < .16 ? 14 : 3; }
-      } }
+      } },
+    winter: { pal: ['#ffffff', '#173a30', '#245446', '#e6f2fa', '#c2dcf0', '#6d8ead', '#7a4928', '#ffb84d', '#8fb1cf', '#4a2a16'], ink: '#4d6f8c', inkA: .32,
+      bg(g, w, h) { grad(g, w, h, [[0, '#89b0d4'], [.52, '#bed8ee'], [.78, '#d9eaf7'], [1, '#eaf3fb']]); glow(g, w * .24, h * .82, h * .38, '#ffbe5536'); },
+      pre(t, A, o) { const spd = 1 + .4 * (o?.e || 0); for (let k = 0; k < 64; k++) { const z = hash(k, 13); PX[k] = hash(k, 3) * A + .022 * Math.sin(t * (.6 + z) + k); PY[k] = wrap(hash(k, 7) + t * spd * (.022 + .045 * z), 1.1) - .05; PZ[k] = z; } },
+      f(x, y, t, A, o, i, j) {
+        // Gentle drifting snow across the foreground.
+        for (let k = 0; k < 64; k++) if (Math.abs(x - PX[k]) < o.cw * .55 && Math.abs(y - PY[k]) < o.ch * .5) { const z = PZ[k]; if (z > .74) { o.t = 1; o.c = 0; } else { o.g = z > .46 ? 6 : 1; o.c = 0; o.v = 1; } return; }
+        // Cozy timber cabin in a clearing on the left with stone chimney and soft white smoke puffs.
+        const cx = .24, base = .90, eave = .80, peak = .69, hw = .11, dx = x - cx;
+        if (dx > .046 && dx < .074 && y < eave - .02 && y > peak - .025) { o.t = 1; o.c = 5; return; }
+        if (y < peak - .02 && y > peak - .28) {
+          for (let p = 0; p < 5; p++) {
+            const age = wrap(t * .14 + p * .2, 1), py = peak - .03 - age * .22;
+            const px = cx + .06 + age * .042 + .01 * Math.sin(t * 1.3 + p * 1.7);
+            const rx = .012 + age * .018, ry = .01 + age * .014;
+            const sd = Math.hypot((x - px) / rx, (y - py) / ry);
+            if (sd < 1) { o.v = (1 - age) * (1 - sd * .45) * .85; o.c = 0; o.g = sd < .5 ? 3 : 2; return; }
+          }
+        }
+        if (Math.abs(dx) < hw + .018 && y >= peak && y <= base) {
+          const roofY = peak + (Math.abs(dx) / (hw + .018)) * (eave - peak);
+          if (y >= roofY && y < roofY + .034) { o.t = 1; o.c = y < roofY + .022 ? 0 : 4; return; }
+          if (y >= roofY + .034 && Math.abs(dx) < hw) {
+            const win = (Math.abs(dx + .054) < .019 || Math.abs(dx - .054) < .019) && y > eave + .024 && y < base - .028;
+            const door = Math.abs(dx) < .017 && y > base - .068;
+            o.t = 1; o.c = win ? 7 : door ? 9 : 6; return;
+          }
+        }
+        // Frosted evergreen pines framing both sides (kept clear of the cabin).
+        for (let k = 0; k < PINES.length; k++) {
+          const P = PINES[k], px = P[0] < 0 ? A + P[0] : P[0]; if (Math.abs(px - cx) < .19) continue;
+          const h = P[2] * .95, q = (y - P[1] + h) / h; if (q < 0 || q > 1) continue;
+          const pdx = x - px;
+          if (q > .87) { if (Math.abs(pdx) < h * .045) { o.t = 1; o.c = 6; return; } continue; }
+          const tier = (q * 4.2) % 1, phw = h * .36 * (q * .75 + .25) * (.62 + .38 * tier);
+          if (Math.abs(pdx) < phw) { o.t = 1; o.c = tier < .22 || Math.abs(pdx) > phw - .01 ? 0 : pdx < 0 ? 2 : 1; return; }
+        }
+        // Snow-covered ground & frozen pond shimmer, plus taller snow-capped mountains behind.
+        if (y > .90 + .012 * Math.sin(x * 4)) {
+          if (x > .40 && x < A - .14 && y > .925) { const sh = Math.sin(x * 36 + y * 80 + t * .6); o.t = 1; o.c = sh > .7 ? 0 : 4; return; }
+          o.t = 1; o.c = 3; return;
+        }
+        const m = .56 - .24 * tri(x * 1.15 + .2) - .09 * tri(x * 2.7 + .4) - .02 * fbm(x * 8, 2);
+        if (y > m) { o.t = 1; o.c = y < m + .065 + .03 * noise(x * 18, 4) ? 0 : 8; }
+      } },
+    christmas: { pal: ['#ffe680', '#124a2e', '#1c6b42', '#e83a4b', '#ffd04a', '#48c6ff', '#ffffff', '#6b4228', '#d4f0ff', '#a82030'], ink: '#ffd97d', inkA: .32,
+      bg(g, w, h) { grad(g, w, h, [[0, '#040b12'], [.55, '#0b1e28'], [.84, '#11292a'], [1, '#1a3338']]); glow(g, w * .78, h * .25, h * .38, '#ffd04a24'); },
+      pre(t, A, o) { const spd = 1 + .35 * (o?.e || 0); for (let k = 0; k < 56; k++) { const z = hash(k, 17); PX[k] = hash(k, 5) * A + .02 * Math.sin(t * .5 + k); PY[k] = wrap(hash(k, 11) + t * spd * (.018 + .035 * z), 1.05) - .03; PZ[k] = z; } },
+      f(x, y, t, A, o, i, j) {
+        const trees = [[A - .2, .88, .54], [.13, .89, .38]], twk = 1 + .5 * (o?.e || 0);
+        // Glowing star on top of each tree + fairy lights & gifts underneath.
+        for (let m = 0; m < trees.length; m++) {
+          const tx = trees[m][0], base = trees[m][1], th = trees[m][2], top = base - th, dx = x - tx;
+          const sd = Math.hypot(dx, y - (top - .02));
+          if (sd < .026) { o.t = 1; o.c = 0; return; }
+          if (sd < .07 && (Math.abs(dx) < .009 || Math.abs(y - (top - .02)) < .009)) { o.v = .85 + .15 * Math.sin(t * 4 * twk + m); o.c = 0; o.g = 6; return; }
+          const q = (y - top) / th;
+          if (q >= 0 && q <= 1) {
+            if (q > .88) { if (Math.abs(dx) < th * .05) { o.t = 1; o.c = 7; return; } }
+            else {
+              const tier = (q * 4.8) % 1, hw = th * .36 * (q * .78 + .22) * (.64 + .36 * tier);
+              if (Math.abs(dx) < hw) {
+                const bulb = hash(i * 3 + m, j * 5);
+                if (bulb > .87 && q > .08) {
+                  const on = Math.sin(t * 3.5 * twk + bulb * 40 + i) > -.15;
+                  o.t = 1; o.c = !on ? 1 : bulb > .96 ? 3 : bulb > .93 ? 4 : bulb > .9 ? 5 : 6; return;
+                }
+                o.t = 1; o.c = dx < 0 ? 2 : 1; return;
+              }
+            }
+          }
+          // Wrapped gift boxes under the main tree.
+          if (m === 0) {
+            for (let g = 0; g < 3; g++) {
+              const gx = tx + (g - 1) * .075, gy = base + .015, gw = .026, gh = .034;
+              if (Math.abs(x - gx) < gw && y > gy - gh && y < gy) {
+                const rib = Math.abs(x - gx) < .006 || Math.abs(y - (gy - gh * .5)) < .005;
+                o.t = 1; o.c = rib ? 4 : g === 0 ? 3 : g === 1 ? 5 : 9; return;
+              }
+            }
+          }
+        }
+        // Gentle snow & twinkling stars.
+        for (let k = 0; k < 56; k++) if (Math.abs(x - PX[k]) < o.cw * .5 && Math.abs(y - PY[k]) < o.ch * .45) { o.g = PZ[k] > .5 ? 6 : 1; o.c = 6; o.v = .9; return; }
+        if (y > .88 + .01 * Math.sin(x * 4)) { o.t = 1; o.c = noise(x * 16, y * 16) > .55 ? 8 : 6; return; }
+        const h = hash(i, j); if (y < .58 && h > .986) { o.v = .45 + .5 * Math.sin(t * 1.8 + h * 50); o.c = h > .994 ? 0 : 8; o.g = 1; }
+      } },
+    santa: { pal: ['#fff4cc', '#ff3b4e', '#e63244', '#ffd25a', '#e0a268', '#ffffff', '#1b285c', '#2c3d82', '#9ac2ff', '#ffcf70', '#185236'], ink: '#ffe699', inkA: .32,
+      bg(g, w, h) { grad(g, w, h, [[0, '#04081a'], [.55, '#0b1436'], [1, '#182452']]); glow(g, w * .76, h * .24, h * .4, '#fff4cc30'); },
+      pre(t, A, o) { const spd = 1 + .35 * (o?.e || 0); for (let k = 0; k < 50; k++) { const z = hash(k, 23); PX[k] = hash(k, 19) * A + .02 * Math.sin(t * .4 + k); PY[k] = wrap(hash(k, 29) + t * spd * (.02 + .035 * z), 1.05) - .03; PZ[k] = z; } },
+      f(x, y, t, A, o, i, j) {
+        // Santa's sleigh + 2 galloping reindeer rendered FIRST so they fly IN FRONT of the moon.
+        const sx = wrap(t * .06, A + 1.05) - .52, sy = .25 + .022 * Math.sin(t * 1.3);
+        const rx = x - sx, ry = y - sy;
+        if (rx > -.2 && rx < .02 && ry > -.07 && ry < .065) {
+          const runner = ry > .042 && ry < .058 && rx > -.19 && rx < .015;
+          const curl = rx > -.005 && rx < .02 && ry > .02 && ry <= .046;
+          if (runner || curl) { o.t = 1; o.c = 3; return; }
+          const body = ry > .005 && ry < .042 && rx > -.185 && rx < -.015;
+          const back = rx > -.195 && rx < -.155 && ry > -.03 && ry <= .015;
+          if (body || back) { o.t = 1; o.c = 2; return; }
+          if (rx > -.11 && rx < -.045 && ry > -.065 && ry <= .005) {
+            const hat = ry < -.038 && rx > -.095 && rx < -.055;
+            const pom = Math.hypot(rx + .098, ry + .052) < .012;
+            const face = ry >= -.038 && ry < -.018 && rx > -.088 && rx < -.052;
+            o.t = 1; o.c = pom ? 5 : hat ? 2 : face ? 5 : 2; return;
+          }
+          if (rx > -.16 && rx < -.112 && ry > -.045 && ry <= .005) { o.t = 1; o.c = 4; return; }
+        }
+        if (rx >= .01 && rx < .12 && Math.abs(ry - .008) < .004) { o.v = .85; o.c = 3; o.g = 2; return; }
+        for (let r = 0; r < 2; r++) {
+          const rcx = .15 + r * .17, rcy = .012 * Math.sin(t * 4.2 + r * 2.1), dx = rx - rcx, dy = ry - rcy;
+          if (r === 1 && Math.hypot(dx - .064, dy + .028) < .015) { o.t = 1; o.c = 1; return; }
+          const body = Math.abs(dx) < .042 && Math.abs(dy) < .018;
+          const neck = dx > .022 && dx < .048 && dy > -.032 && dy < 0;
+          const head = dx > .034 && dx < .066 && dy > -.04 && dy < -.014;
+          const antler = dx > .024 && dx < .052 && dy > -.062 && dy <= -.038 && (Math.abs(dx - .036) < .007 || dy < -.05);
+          const legF = dx > .02 && dx < .036 && dy >= .016 && dy < .046;
+          const legB = dx > -.038 && dx < -.022 && dy >= .016 && dy < .046;
+          if (body || neck || head || antler || legF || legB) { o.t = 1; o.c = 4; return; }
+        }
+        // Full moon in upper right (behind Santa & reindeer).
+        const mx = A * .76, my = .24, md = Math.hypot(x - mx, y - my);
+        if (md < .1) { o.t = 1; o.c = noise(x * 22, y * 22) > .64 ? 9 : 0; return; }
+        // Magic stardust trail behind the sleigh.
+        if (rx < -.19 && rx > -.58 && Math.abs(ry - .015 * Math.sin(x * 16 - t * 4)) < .045 * (1 - (-rx - .19) / .39)) {
+          if (hash(i + Math.floor(t * 8), j) > .62) { o.v = .88; o.c = hash(i, j) > .5 ? 3 : 0; o.g = 6; return; }
+        }
+        // Larger snowy pitched-roof village cottages & pines along the bottom.
+        const slot = Math.floor(x / .34), sx0 = (slot + .5) * .34, hdx = x - sx0, kind = hash(slot, 11);
+        if (kind > .26) {
+          const hw = .115 + .025 * hash(slot, 3), eave = .80 - .04 * hash(slot, 5), peak = eave - .105;
+          if (hdx > .04 && hdx < .068 && y < eave - .02 && y > peak - .02) { o.t = 1; o.c = 6; return; }
+          if (Math.abs(hdx) < hw + .018 && y >= peak && y <= 1) {
+            const roofY = peak + (Math.abs(hdx) / (hw + .018)) * (eave - peak);
+            if (y >= roofY && y < roofY + .034) { o.t = 1; o.c = 5; return; }
+            if (y >= roofY + .034 && Math.abs(hdx) < hw) {
+              const win = (Math.abs(hdx + .048) < .022 || Math.abs(hdx - .048) < .022) && y > eave + .032 && y < eave + .095;
+              o.t = 1; o.c = win ? 9 : slot % 2 ? 7 : 6; return;
+            }
+          }
+        } else {
+          const th = .28, q = (y - (.96 - th)) / th;
+          if (q >= 0 && q <= 1) {
+            const tier = (q * 4.0) % 1, hw = th * .36 * (q * .75 + .25) * (.64 + .36 * tier);
+            if (Math.abs(hdx) < hw) { o.t = 1; o.c = tier < .24 ? 5 : 10; return; }
+          }
+        }
+        if (y > .95 + .01 * Math.sin(x * 5)) { o.t = 1; o.c = 5; return; }
+        // Snowfall & stars.
+        for (let k = 0; k < 50; k++) if (Math.abs(x - PX[k]) < o.cw * .5 && Math.abs(y - PY[k]) < o.ch * .45) { o.g = PZ[k] > .55 ? 6 : 1; o.c = 5; o.v = .9; return; }
+        const h = hash(i, j); if (y < .78 && h > .985) { o.v = .45 + .5 * Math.sin(t * 1.5 + h * 40); o.c = h > .993 ? 0 : 8; o.g = 1; }
+      } },
+    // ---- Extras scenes (custom themes: Solar System, illustrated scenes, minimal & glass, audio EQ) ----
+    cybergrid: {
+      pal: ['#ff2e97', '#00f0ff', '#ffaa33', '#b84dff', '#ffe8a3', '#521d7a'],
+      ink: '#120724', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#070414'], [.52, '#1a0933'], [.62, '#2d0f4a'], [1, '#120624']]);
+        glow(g, w * .5, h * .56, h * .42, '#ff2e9744');
+      },
+      f(x, y, t, A, o, i, j) {
+        const hy = .56, cx = A * .5;
+        // Striped retrowave sun on the horizon
+        const sd = Math.hypot(x - cx, y - (hy - .11));
+        if (y < hy && sd < .17) {
+          const stripe = y > hy - .12 ? Math.sin((y - hy) * 140 - t * 2.5) : 1;
+          if (stripe > -.25) {
+            o.t = 1;
+            o.c = y < hy - .16 ? 4 : y < hy - .08 ? 2 : 0;
+            return;
+          }
+        }
+        // Distant neon mountain ridge
+        const ridge = hy - .015 - .07 * Math.pow(Math.max(0, 1 - Math.abs(x - cx) / (A * .48)), .5) * fbm(x * 3.2 + 4.1, 1.7) - .04 * noise(x * 6.5, 2.3);
+        if (y < hy && y > ridge) {
+          o.v = y < ridge + .018 ? .95 : .42;
+          o.c = y < ridge + .018 ? 1 : 5;
+          o.g = y < ridge + .018 ? 13 : -1;
+          return;
+        }
+        // Perspective synthwave grid below horizon
+        if (y >= hy) {
+          const depth = Math.max(.02, y - hy);
+          const z = .32 / depth + t * 1.15;
+          const gx = (x - cx) / depth;
+          const lx = Math.abs(tri(gx * .28) - 1);
+          const lz = Math.abs(tri(z * .55) - 1);
+          const line = Math.max(sm(.09, 0, lx), sm(.11, 0, lz));
+          if (line > .08) {
+            o.v = line * sm(0, .14, depth) * .95;
+            o.c = lz < lx ? 0 : 1;
+            if (depth < .022) { o.v = 1; o.c = 0; o.g = 3; }
+          }
+          return;
+        }
+        // Twinkling stars in upper sky
+        const st = hash(i * 13 + 7, j * 17 + 3);
+        if (st > .972) {
+          const tw = .5 + .5 * Math.sin(t * 2.4 + st * 90);
+          o.v = .35 + .6 * tw;
+          o.c = st > .99 ? 1 : 4;
+          o.g = tw > .75 ? 6 : 1;
+        }
+      }
+    },
+    matrixrain: {
+      pal: ['#c8ffe0', '#00e676', '#00b85c', '#086e3b', '#053b20'],
+      ink: '#020804', inkA: .4,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#020805'], [1, '#061a0f']]);
+      },
+      f(x, y, t, A, o, i, j) {
+        // Two depth layers of falling digital rain columns
+        const h1 = hash(i, 11);
+        const spd1 = .35 + .55 * h1;
+        const len1 = .16 + .28 * hash(i, 23);
+        const head1 = wrap(hash(i, 37) + t * spd1, 1.35) - .15;
+        const d1 = head1 - y;
+        if (d1 >= 0 && d1 < len1) {
+          const k = 1 - d1 / len1;
+          o.v = .22 + .78 * k * k;
+          o.c = d1 < .024 ? 0 : k > .65 ? 1 : k > .35 ? 2 : 3;
+          o.g = d1 < .024 ? (Math.floor(hash(i, j + Math.floor(t * 14)) * 10) + 2) : -1;
+          return;
+        }
+        const h2 = hash(i + 97, 53);
+        const spd2 = .18 + .26 * h2;
+        const len2 = .14 + .22 * hash(i + 97, 71);
+        const head2 = wrap(hash(i + 97, 89) + t * spd2, 1.35) - .15;
+        const d2 = head2 - y;
+        if (d2 >= 0 && d2 < len2) {
+          const k = 1 - d2 / len2;
+          o.v = .12 + .42 * k;
+          o.c = k > .5 ? 3 : 4;
+        }
+      }
+    },
+    biolum: {
+      pal: ['#38f6ff', '#1cc8e8', '#0e7fa6', '#b8ecff', '#0b4466'],
+      ink: '#03101c', inkA: .35,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#030a14'], [.42, '#061828'], [1, '#08273d']]);
+        glow(g, w * .5, h * .78, h * .55, '#1cc8e828');
+      },
+      f(x, y, t, A, o, i, j) {
+        if (y < .38) {
+          const st = hash(i * 19 + 5, j * 29 + 1);
+          if (st > .978) {
+            o.v = .35 + .55 * (.5 + .5 * Math.sin(t * 1.8 + st * 60));
+            o.c = 3;
+            o.g = 1;
+          }
+          return;
+        }
+        // Layered rolling ocean swells with bioluminescent crests
+        for (let k = 0; k < 5; k++) {
+          const wy = .42 + k * .115 + .032 * Math.sin(x * (2.6 + k * .4) - t * (.55 + k * .12) + k * 1.9) + .018 * Math.sin(x * 6.2 + t * .4 + k);
+          const dist = Math.abs(y - wy);
+          if (dist < .024) {
+            const crest = sm(.024, 0, dist);
+            const sparkle = noise(x * 11 - t * 1.4, y * 11 + k * 3);
+            o.v = crest * (.45 + .55 * sparkle);
+            o.c = sparkle > .62 ? 0 : 1;
+            o.g = dist < .009 ? 14 : -1;
+            return;
+          }
+        }
+        // Drifting bioluminescent plankton below the surface
+        const p = fbm(x * 4.5 - t * .18, y * 4.5 + t * .08);
+        if (p > .66) {
+          o.v = sm(.66, .88, p) * .72;
+          o.c = p > .78 ? 0 : 2;
+        }
+      }
+    },
+    sakuranight: {
+      pal: ['#fff0e6', '#ff8fb8', '#e05c8a', '#c83e4d', '#6e3458', '#3d1e42'],
+      ink: '#160b24', inkA: .35,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#0b0818'], [.55, '#1a0e29'], [1, '#26122f']]);
+        glow(g, w * .76, h * .24, h * .34, '#ff8fb830');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Glowing full moon in upper right
+        const md = Math.hypot(x - A * .76, y - .24);
+        if (md < .095) {
+          o.t = 1; o.c = 0; return;
+        }
+        if (md < .19) {
+          o.v = sm(.19, .095, md) * .55; o.c = 1;
+        }
+        // Subtle stylized torii gate silhouette on left side
+        const gx = x - A * .14;
+        const inTopBar = Math.abs(gx) < .13 && Math.abs(y - (.58 - .02 * Math.pow(gx / .13, 2))) < .014;
+        const inSubBar = Math.abs(gx) < .10 && Math.abs(y - .64) < .010;
+        const inPillar = y > .58 && y < .96 && (Math.abs(gx - .075) < .013 || Math.abs(gx + .075) < .013);
+        if (inTopBar || inSubBar || inPillar) {
+          o.t = 1; o.c = 3; return;
+        }
+        // Drifting cherry blossom petals
+        for (let k = 0; k < 14; k++) {
+          const px = wrap(hash(k, 3) * A + t * (.045 + .03 * hash(k, 5)) + .04 * Math.sin(t * .9 + k), A + .12) - .06;
+          const py = wrap(hash(k, 7) + t * (.035 + .025 * hash(k, 9)), 1.12) - .06;
+          const d = Math.hypot(x - px, y - py);
+          if (d < .016) {
+            o.v = .95; o.c = k % 2 ? 1 : 2; o.g = (k + Math.floor(t * 2)) % 2 ? 20 : 21; return;
+          }
+        }
+        // Soft night mist
+        const mist = fbm(x * 2.2 - t * .04, y * 3.5);
+        if (y > .68 && mist > .55) {
+          o.v = Math.max(o.v, sm(.55, .82, mist) * .45);
+          o.c = 4;
+        }
+      }
+    },
+    plasma: {
+      pal: ['#9b5cff', '#3ee8ff', '#ff6b9d', '#ffd166', '#5e2ca5'],
+      ink: '#0d071c', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#0b0718'], [1, '#180d30']]);
+      },
+      f(x, y, t, A, o, i, j) {
+        const cx = A * .5, cy = .5;
+        const v1 = Math.sin(x * 4.2 + t * .7);
+        const v2 = Math.sin(y * 5.0 - t * .55);
+        const v3 = Math.sin((x + y) * 3.6 + t * .45);
+        const v4 = Math.sin(Math.hypot(x - cx, y - cy) * 6.5 - t * .9);
+        const p = (v1 + v2 + v3 + v4) * .25; // -1..1
+        const band = Math.abs(p);
+        if (band > .14) {
+          o.v = sat((band - .14) * 1.15);
+          const idx = Math.floor(wrap((p + 1) * 2.5 + t * .15, 5));
+          o.c = idx;
+          if (band > .78) { o.t = 1; }
+        }
+      }
+    },
+    northernice: {
+      pal: ['#2c82b8', '#5aa9d6', '#8ec4e6', '#c5e2f5', '#466d8c'],
+      ink: '#ffffff', inkA: .45,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#f2f8fd'], [.6, '#e2f0fa'], [1, '#cfe4f5']]);
+        glow(g, w * .5, h * .2, h * .5, '#ffffff88');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Gentle geometric snowflakes drifting down
+        for (let k = 0; k < 18; k++) {
+          const sx = wrap(hash(k, 13) * A + .035 * Math.sin(t * .7 + k * 2.1) + t * .012, A + .1) - .05;
+          const sy = wrap(hash(k, 17) + t * (.03 + .035 * hash(k, 19)), 1.1) - .05;
+          const d = Math.hypot(x - sx, y - sy);
+          const rad = .012 + .014 * hash(k, 23);
+          if (d < rad) {
+            o.v = .9; o.c = k % 3 === 0 ? 0 : 1; o.g = d < rad * .5 ? 6 : 5; return;
+          }
+        }
+        // Frosted crystalline ridges along bottom
+        const ice = .82 - .08 * tri(x * 1.7 + .2) - .04 * noise(x * 5, 1.2);
+        if (y > ice) {
+          const edge = sm(.03, 0, y - ice);
+          o.v = .28 + .55 * edge;
+          o.c = edge > .4 ? 0 : 2;
+          if (edge > .7) o.g = 17;
+          return;
+        }
+        // Subtle frosted shimmer
+        const sh = fbm(x * 3.5 + t * .05, y * 3.5 - t * .04);
+        if (sh > .66) { o.v = sm(.66, .9, sh) * .55; o.c = 2; }
+      }
+    },
+    campfire: {
+      pal: ['#ffe680', '#ffaa33', '#ff6a1a', '#c93312', '#6b473a'],
+      ink: '#1a0c06', inkA: .35,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#0f0907'], [.65, '#1d100a'], [1, '#33170b']]);
+        glow(g, w * .5, h * .98, h * .55, '#ff6a1a40');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Rising glowing embers
+        for (let k = 0; k < 20; k++) {
+          const ex = wrap(hash(k, 41) * A + .05 * Math.sin(t * (1.1 + hash(k, 43)) + k * 3), A + .1) - .05;
+          const ey = 1.05 - wrap(hash(k, 47) + t * (.06 + .09 * hash(k, 53)), 1.15);
+          const d = Math.hypot(x - ex, y - ey);
+          if (d < .014) {
+            const fade = sm(0, .3, ey);
+            o.v = (.5 + .5 * Math.sin(t * 6 + k)) * fade;
+            o.c = ey > .65 ? 0 : ey > .35 ? 1 : 2;
+            o.g = 6;
+            return;
+          }
+        }
+        // Warm curling hearth flames & smoke near the bottom
+        const n = fbm(x * 3.4 + .25 * Math.sin(y * 5 - t * 1.2), y * 3.8 + t * .55);
+        const heat = sm(.45, 1.0, y) * n;
+        if (heat > .36) {
+          o.v = sat((heat - .36) * 1.8);
+          o.c = heat > .72 ? 0 : heat > .60 ? 1 : heat > .48 ? 2 : 3;
+          if (heat > .76) o.t = 1;
+        } else if (y < .75 && n > .68) {
+          o.v = sm(.68, .9, n) * .38;
+          o.c = 4;
+        }
+      }
+    },
+    nebula: {
+      pal: ['#7b4dff', '#e848a8', '#64e8ff', '#ffffff', '#34247a'],
+      ink: '#080818', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#050612'], [.5, '#0f0a24'], [1, '#080a1c']]);
+        glow(g, w * .28, h * .38, h * .45, '#7b4dff30');
+        glow(g, w * .75, h * .65, h * .42, '#e848a828');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Twinkling starfield
+        const st = hash(i * 23 + 11, j * 31 + 7);
+        if (st > .976) {
+          const tw = .45 + .55 * Math.sin(t * 2.2 + st * 120);
+          o.v = .45 + .55 * tw;
+          o.c = st > .992 ? 3 : 2;
+          o.g = tw > .8 ? 6 : 1;
+          return;
+        }
+        // Domain-warped cosmic nebula clouds
+        const wx = fbm(x * 1.9 + t * .03, y * 1.9 - t * .02);
+        const wy = fbm(x * 1.9 + 5.2 - t * .02, y * 1.9 + 1.3 + t * .03);
+        const d = fbm(x * 2.4 + wx * 1.8, y * 2.4 + wy * 1.8);
+        if (d > .52) {
+          o.v = sm(.52, .85, d) * .9;
+          o.c = d > .76 ? 2 : wx > .52 ? 1 : wy > .52 ? 0 : 4;
+          if (d > .82) o.t = 1;
+        }
+      }
+    },
+    matcha: {
+      pal: ['#4b7a3a', '#6d9c56', '#98bd82', '#c2d6b0', '#7a7262'],
+      ink: '#faf8f0', inkA: .4,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#f6f3e8'], [1, '#e6e0ce']]);
+      },
+      f(x, y, t, A, o, i, j) {
+        // Soft rising curls of tea steam
+        for (let k = 0; k < 5; k++) {
+          const bx = A * (.15 + k * .175);
+          const sway = .05 * Math.sin(y * 7.5 + t * .75 + k * 1.7) + .02 * Math.sin(y * 14 - t * 1.1);
+          const d = Math.abs(x - (bx + sway));
+          const fade = sm(.08, .35, y) * sm(1.0, .65, y);
+          if (d < .042 && fade > .05) {
+            o.v = sm(.042, 0, d) * fade * .78;
+            o.c = d < .015 ? 0 : 1;
+            o.g = d < .014 ? 14 : -1;
+            return;
+          }
+        }
+        // Delicate floating tea-leaf ripples
+        const n = fbm(x * 3.2 - t * .04, y * 3.2 + t * .03);
+        if (n > .66) {
+          o.v = sm(.66, .88, n) * .52;
+          o.c = n > .78 ? 1 : 2;
+        }
+      }
+    },
+    vortex: {
+      pal: ['#38bdf8', '#3b82f6', '#818cf8', '#e0f2fe', '#1d3b7a'],
+      ink: '#050814', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#040712'], [1, '#0c1633']]);
+        glow(g, w * .5, h * .5, h * .38, '#38bdf824');
+      },
+      f(x, y, t, A, o, i, j) {
+        const dx = x - A * .5, dy = y - .5;
+        const r = Math.hypot(dx, dy);
+        if (r < .03) return;
+        const ang = Math.atan2(dy, dx);
+        const depth = .42 / r - t * 1.35;
+        const ring = Math.sin(depth * 7.5);
+        const spoke = Math.sin(ang * 10 + depth * 1.1);
+        const val = ring * .6 + spoke * .4;
+        if (val > .22) {
+          const edge = sm(.04, .32, r);
+          o.v = sat((val - .22) * 1.35) * edge;
+          o.c = val > .82 ? 3 : ring > .65 ? 0 : spoke > .5 ? 2 : 1;
+          if (val > .86 && r > .25) o.t = 1;
+        }
+      }
+    },
+    obsidianpeaks: {
+      pal: ['#ffffff', '#cfd8eb', '#7e889e', '#363b4a', '#1b1e28', '#0e1017'],
+      ink: '#040406', inkA: .4,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#020204'], [.55, '#07080d'], [1, '#0d0f16']]);
+        glow(g, w * .5, h * .58, h * .45, '#9ca8c414');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Three layered sharp mountain ranges with silver moonlit rims
+        const r1 = .60 - .18 * Math.pow(tri(x * .58 + .15), 1.35) - .04 * noise(x * 4.2, 1.3);
+        const r2 = .73 - .16 * Math.pow(tri(x * .82 + .62), 1.45) - .035 * noise(x * 5.8, 3.7);
+        const r3 = .85 - .12 * Math.pow(tri(x * 1.15 + .35), 1.5) - .025 * noise(x * 7.5, 6.1);
+
+        if (y > r3) {
+          const rim = sm(.018, 0, y - r3);
+          o.v = rim > .2 ? .72 * rim : .28;
+          o.c = rim > .45 ? 1 : 5;
+          if (rim <= .2) o.t = 1;
+          return;
+        }
+        if (y > r2) {
+          const rim = sm(.02, 0, y - r2);
+          o.v = rim > .2 ? .85 * rim : .34;
+          o.c = rim > .45 ? 1 : 4;
+          if (rim > .65) o.g = 13;
+          else if (rim <= .2) o.t = 1;
+          return;
+        }
+        if (y > r1) {
+          const rim = sm(.022, 0, y - r1);
+          o.v = rim > .18 ? .95 * rim : .25;
+          o.c = rim > .4 ? 0 : 3;
+          if (rim > .6) o.g = 13;
+          return;
+        }
+
+        // Occasional slow shooting star across the black night sky
+        const cycle = Math.floor(t * .22);
+        const p = (t * .22) % 1;
+        if (p < .28) {
+          const sx = (hash(cycle, 3) * .7 + .15) * A + p * 1.1;
+          const sy = hash(cycle, 7) * .32 + .06 + p * .45;
+          const dx = x - sx, dy = y - sy;
+          const along = -(dx * .92 + dy * .38);
+          const perp = Math.abs(-dx * .38 + dy * .92);
+          if (along >= 0 && along < .14 && perp < .011) {
+            o.v = (1 - along / .14) * (1 - p / .28);
+            o.c = along < .03 ? 0 : 1;
+            o.g = along < .03 ? 6 : 18;
+            return;
+          }
+        }
+
+        // Crisp twinkling starfield in pure black sky
+        const st = hash(i * 17 + 3, j * 29 + 11);
+        if (st > .962) {
+          const tw = .45 + .55 * Math.sin(t * (1.4 + 2.5 * hash(i, j)) + st * 140);
+          o.v = .32 + .68 * tw;
+          o.c = st > .99 ? 0 : st > .978 ? 1 : 2;
+          o.g = st > .992 && tw > .7 ? 6 : 1;
+        }
+      }
+    },
+    tokyonight: {
+      pal: ['#ff2a7a', '#3df2ff', '#ffd166', '#9d6bff', '#262340', '#121024'],
+      ink: '#080814', inkA: .38,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#05060f'], [.58, '#0f0c21'], [.82, '#1a0e29'], [1, '#090714']]);
+        glow(g, w * .16, h * .65, h * .38, '#ff2a7a2c');
+        glow(g, w * .84, h * .62, h * .38, '#3df2ff28');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Wet street neon reflection band along the bottom
+        if (y > .84) {
+          const col = Math.floor(x * 16);
+          const hcol = hash(col, 91);
+          const shimmer = .5 + .5 * Math.sin(y * 90 - t * 3.2 + col * 2.1);
+          if (hcol > .42 && shimmer > .35) {
+            o.v = shimmer * sm(.84, .98, y) * .78;
+            o.c = hcol > .78 ? 0 : hcol > .58 ? 1 : 2;
+            o.g = 14;
+            return;
+          }
+        }
+
+        // Tokyo skyline towers on the left and right, lower in the middle
+        const bIdx = Math.floor(x * 11);
+        const edgeBoost = sm(A * .15, A * .48, Math.abs(x - A * .5));
+        const bTop = .84 - (.14 + .46 * hash(bIdx, 17) * (.45 + .55 * edgeBoost));
+        if (y > bTop && y <= .84) {
+          const localX = (x * 11) - bIdx;
+          const localY = (y - bTop) * 28;
+          // Vertical glowing neon kanji-style sign strips on some towers
+          const hasSign = hash(bIdx, 43) > .55;
+          if (hasSign && localX > .14 && localX < .32 && y > bTop + .05 && y < .78) {
+            const flick = Math.sin(t * 7 + bIdx * 13) > -.85 ? 1 : .25;
+            o.v = .92 * flick;
+            o.c = bIdx % 3 === 0 ? 0 : bIdx % 3 === 1 ? 1 : 2;
+            o.g = Math.floor(hash(bIdx, Math.floor(localY)) * 8) + 4;
+            return;
+          }
+          // Lit apartment / office windows
+          const wx = Math.floor(localX * 4), wy = Math.floor(localY);
+          const lit = hash(bIdx * 31 + wx, wy * 19 + 5);
+          if (localX > .12 && localX < .88 && (localY % 1) > .25 && (localY % 1) < .78 && lit > .76) {
+            o.v = .82;
+            o.c = lit > .92 ? 2 : lit > .84 ? 1 : 3;
+            o.t = 1;
+            return;
+          }
+          // Dark building body
+          o.t = 1;
+          o.c = 5;
+          return;
+        }
+
+        // Slanted cyberpunk rain streaks in the sky
+        const rx = x + y * .16;
+        const rCol = Math.floor(rx * 36);
+        const rHead = wrap(hash(rCol, 73) + t * (.9 + .6 * hash(rCol, 79)), 1.25) - .1;
+        const rd = rHead - y;
+        if (rd >= 0 && rd < .085 && hash(rCol, 83) > .52) {
+          o.v = (1 - rd / .085) * .68;
+          o.c = rCol % 4 === 0 ? 0 : 1;
+          o.g = 17;
+        }
+      }
+    },
+    darkcherry: {
+      pal: ['#ff9eb5', '#e63965', '#a81840', '#5e0f27', '#300816', '#ffd6e0'],
+      ink: '#120409', inkA: .35,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#0a0205'], [.52, '#17050c'], [1, '#260814']]);
+        glow(g, w * .5, h * .45, h * .52, '#c41e4a2a');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Drifting dark-cherry & blush petals
+        for (let k = 0; k < 18; k++) {
+          const px = wrap(hash(k, 11) * A + t * (.038 + .028 * hash(k, 13)) + .045 * Math.sin(t * .8 + k * 1.9), A + .12) - .06;
+          const py = wrap(hash(k, 17) + t * (.028 + .022 * hash(k, 19)), 1.12) - .06;
+          const d = Math.hypot(x - px, y - py);
+          if (d < .016) {
+            o.v = .92;
+            o.c = k % 4 === 0 ? 5 : k % 2 === 0 ? 0 : 1;
+            o.g = (k + Math.floor(t * 1.8)) % 2 ? 20 : 21;
+            return;
+          }
+        }
+        // Silky burgundy velvet waves & deep crimson mist
+        const n1 = fbm(x * 2.2 - t * .045, y * 2.6 + t * .025);
+        const n2 = Math.sin(x * 3.1 + y * 4.4 - t * .35 + n1 * 3.2);
+        const v = n1 * .65 + (.5 + .5 * n2) * .35;
+        if (v > .56) {
+          o.v = sm(.56, .88, v) * .82;
+          o.c = v > .79 ? 1 : v > .69 ? 2 : 3;
+          if (v > .84) o.t = 1;
+        }
+      }
+    },
+    velvetblack: {
+      pal: ['#d8d8e4', '#8e8ea3', '#4c4c5c', '#262630', '#16161c'],
+      ink: '#040406', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#030304'], [.5, '#070709'], [1, '#0b0b0f']]);
+        glow(g, w * .5, h * .5, h * .55, '#ffffff08');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Ultra-subtle luxury silk/velvet contour folds in matte charcoal & silver
+        const w1 = fbm(x * 1.5 + t * .022, y * 1.7 - t * .018);
+        const w2 = fbm(x * 1.5 + 4.3 - t * .016, y * 1.7 + 2.7 + t * .02);
+        const fold = Math.sin((x * 2.2 + y * 2.8 + w1 * 2.4 + w2 * 1.6) * 2.6 - t * .28);
+        const ridge = Math.abs(fold);
+        if (ridge > .78) {
+          const k = sm(.78, .99, ridge);
+          o.v = k * .58;
+          o.c = k > .82 ? 0 : k > .5 ? 1 : 2;
+        } else if (w1 > .62) {
+          o.v = sm(.62, .88, w1) * .28;
+          o.c = 3;
+        }
+      }
+    },
+    equalizer: {
+      pal: ['#00c2ff', '#00f5d4', '#aaff33', '#ffbe0b', '#ff2e88', '#ffffff'],
+      ink: '#060812', inkA: .35,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#05060c'], [.78, '#0b0e1c'], [.82, '#13182e'], [1, '#070912']]);
+        glow(g, w * .5, h * .82, h * .45, '#00f5d41c');
+      },
+      f(x, y, t, A, o, i, j) {
+        const baseY = .82;
+        const bands = Math.max(16, Math.round(A * 18));
+        const bx = (x / A) * bands;
+        const b = Math.floor(bx);
+        const frac = bx - b;
+        // Clean dark gap between vertical frequency bars
+        if (frac < .16 || frac > .84) return;
+
+        // Rhythmic multi-harmonic spectrum envelope, overridden by live Windows audio (configurable silence hold & gain)
+        const u = b / Math.max(1, bands - 1);
+        const now = Date.now();
+        const holdMs = typeof window !== 'undefined' && Number.isFinite(window.__agyEqHoldMs) ? window.__agyEqHoldMs : 10000;
+        const eqGain = typeof window !== 'undefined' && Number.isFinite(window.__agyEqGain) ? window.__agyEqGain : 1.0;
+        const live = typeof window !== 'undefined' && window.__agyAudioBands && (now - (window.__agyAudioAt || 0) < 1500) ? window.__agyAudioBands : null;
+        const recentlyHeard = typeof window !== 'undefined' && (now - (window.__agyAudioLastHeardAt || 0) < holdMs);
+        let h = 0;
+        if (live && live.length && ((window.__agyAudioLevel || 0) > .004 || recentlyHeard)) {
+          const fi = u * (live.length - 1);
+          const i0 = Math.floor(fi), i1 = Math.min(live.length - 1, i0 + 1), fr = fi - i0;
+          const v = live[i0] * (1 - fr) + live[i1] * fr;
+          h = sat(v * 1.05 * eqGain + (v > .008 ? .025 : 0));
+        } else {
+          const beat = Math.pow(.5 + .5 * Math.sin(t * 4.2), 2.4);
+          const bass = (1 - u * .85) * (.22 + .28 * beat);
+          const wave1 = .16 * (.5 + .5 * Math.sin(b * .55 - t * 3.1));
+          const wave2 = .12 * (.5 + .5 * Math.sin(b * 1.15 + t * 4.7));
+          const jitter = .18 * noise(b * .9 + 3.1, t * (2.6 + u * 2.2));
+          const boost = 1 + .32 * (o.e || 0);
+          h = sat((bass + wave1 + wave2 + jitter) * boost * .92);
+        }
+        const topY = baseY - h * .66;
+
+        // Peak-hold cap hovering slightly above each bar
+        const peakH = h > .01 ? sat(h + .055) : 0;
+        const peakY = baseY - peakH * .66;
+
+        if (y <= baseY) {
+          // Floating white peak cap
+          if (peakH > .01 && Math.abs(y - peakY) < .014) {
+            o.t = 1;
+            o.c = 5;
+            return;
+          }
+          // Active vertical bar with segmented LED slices
+          if (h > .01 && y >= topY) {
+            const level = sat((baseY - y) / .66);
+            const seg = ((baseY - y) * 34) % 1;
+            if (seg < .22) return; // horizontal LED segment gap
+            o.c = level > .72 ? 4 : level > .52 ? 3 : level > .32 ? 2 : level > .14 ? 1 : 0;
+            o.v = .75 + .25 * level;
+            o.t = 1;
+            return;
+          }
+          // Faint baseline / dB grid ticks
+          if (Math.abs(y - baseY) < .008) {
+            o.v = .35;
+            o.c = 0;
+            o.g = 3;
+          }
+        } else {
+          // Mirrored glass reflection below the baseline
+          const dy = y - baseY;
+          const reflH = h * .24;
+          if (reflH > .005 && dy < reflH) {
+            const fade = (1 - dy / reflH) * .45;
+            const level = sat((reflH - dy) / .24);
+            o.v = fade;
+            o.c = level > .65 ? 2 : level > .3 ? 1 : 0;
+          }
+        }
+      }
+    },
+    leafpulse: {
+      // Pure sunlit leaf-green priority + generous crisp white upper glow (ZERO blue)
+      pal: ['#265c14', '#4d961f', '#82d936', '#e4f7e0', '#ffffff', '#f4fff2'],
+      ink: '#071208', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#061007'], [.65, '#0b1d0c'], [.82, '#132e13'], [1, '#071208']]);
+        glow(g, w * .5, h * .82, h * .48, '#76c92c22');
+        glow(g, w * .5, h * .28, h * .40, '#ffffff10');
+      },
+      f(x, y, t, A, o, i, j) {
+        const baseY = .82;
+        const bands = Math.max(18, Math.round(A * 18));
+        const bx = (x / A) * bands;
+        const b = Math.floor(bx);
+        const frac = bx - b;
+        if (frac < .16 || frac > .84) return;
+
+        const u = b / Math.max(1, bands - 1);
+        const now = Date.now();
+        const holdMs = typeof window !== 'undefined' && Number.isFinite(window.__agyEqHoldMs) ? window.__agyEqHoldMs : 10000;
+        const eqGain = typeof window !== 'undefined' && Number.isFinite(window.__agyEqGain) ? window.__agyEqGain : 1.0;
+        const live = typeof window !== 'undefined' && window.__agyAudioBands && (now - (window.__agyAudioAt || 0) < 1500) ? window.__agyAudioBands : null;
+        const recentlyHeard = typeof window !== 'undefined' && (now - (window.__agyAudioLastHeardAt || 0) < holdMs);
+        let h = 0;
+        if (live && live.length && ((window.__agyAudioLevel || 0) > .004 || recentlyHeard)) {
+          const fi = u * (live.length - 1);
+          const i0 = Math.floor(fi), i1 = Math.min(live.length - 1, i0 + 1), fr = fi - i0;
+          const v = live[i0] * (1 - fr) + live[i1] * fr;
+          h = sat(v * 1.08 * eqGain + (v > .008 ? .025 : 0));
+        } else {
+          // Gentle organic idle pulse ONLY after 10+ seconds of silence
+          const beat = Math.pow(.5 + .5 * Math.sin(t * 3.4), 2.0);
+          const wave = .18 * (.5 + .5 * Math.sin(b * .48 - t * 2.2)) + .12 * noise(b * .8 + 5.1, t * 1.8);
+          h = sat(((1 - u * .6) * (.14 + .22 * beat) + wave) * (1 + .3 * (o.e || 0)));
+        }
+
+        const topY = baseY - h * .68;
+        const peakH = h > .01 ? sat(h + .05) : 0;
+        const peakY = baseY - peakH * .68;
+
+        if (y <= baseY) {
+          // Floating crisp pure-white peak cap
+          if (peakH > .01 && Math.abs(y - peakY) < .014) {
+            o.t = 1;
+            o.c = 4;
+            return;
+          }
+          // Segmented equalizer bars: lush leaf-greens (0..2) -> generous crisp white (3..4)
+          if (h > .01 && y >= topY) {
+            const level = sat((baseY - y) / .68);
+            const rel = sat((baseY - y) / Math.max(.08, baseY - topY));
+            const seg = ((baseY - y) * 32) % 1;
+            if (seg < .22) return;
+            o.c = (rel > .70 || level > .62) ? 4 : (rel > .50 || level > .44) ? 3 : level > .26 ? 2 : level > .11 ? 1 : 0;
+            o.v = .80 + .20 * level;
+            o.t = 1;
+            return;
+          }
+          // Subtle baseline tick when silent during 10s hold
+          if (Math.abs(y - baseY) < .008) {
+            o.v = .32;
+            o.c = 2;
+            o.g = 3;
+            return;
+          }
+          // Soft floating sunlit white/green motes above bars
+          const mote = hash(i * 19 + 7, j * 23 + Math.floor(t * 2));
+          if (mote > .988) {
+            o.v = .42;
+            o.c = mote > .994 ? 4 : 2;
+            o.g = 1;
+          }
+        } else {
+          // Soft mirrored reflection below baseline
+          const dy = y - baseY;
+          const reflH = h * .24;
+          if (reflH > .005 && dy < reflH) {
+            const fade = (1 - dy / reflH) * .42;
+            o.v = fade;
+            o.c = dy < reflH * .35 ? 3 : 1;
+          }
+        }
+      }
+    },
+    acrylic: {
+      // Preview thumbnail looks like sleek frosted glass; live background hides #agy-ascii-scene for real Windows Acrylic
+      pal: ['#ffffff', '#c8ebd0', '#8cd96c'],
+      ink: '#ffffff', inkA: .18,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#14201a'], [.5, '#1d2d25'], [1, '#101915']]);
+        glow(g, w * .35, h * .35, h * .65, '#ffffff22');
+      },
+      f(x, y, t, A, o, i, j) {
+        const n = fbm(x * 2.5 + t * .04, y * 2.5 - t * .03);
+        if (n > .66) {
+          o.v = sm(.66, .92, n) * .45;
+          o.c = n > .8 ? 0 : 1;
+          o.g = 1;
+        }
+      }
+    },
+    velvetnavy: {
+      pal: ['#d6e4ff', '#7aa2ff', '#3a5599', '#1c2b54', '#101936'],
+      ink: '#040712', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#03060f'], [.5, '#070e22'], [1, '#0c1633']]);
+        glow(g, w * .5, h * .5, h * .55, '#7aa2ff12');
+      },
+      f(x, y, t, A, o, i, j) {
+        const w1 = fbm(x * 1.45 + t * .02, y * 1.65 - t * .016);
+        const w2 = fbm(x * 1.45 + 3.7 - t * .014, y * 1.65 + 5.1 + t * .018);
+        const fold = Math.sin((x * 2.1 + y * 2.7 + w1 * 2.3 + w2 * 1.5) * 2.5 - t * .25);
+        const ridge = Math.abs(fold);
+        if (ridge > .79) {
+          const k = sm(.79, .99, ridge);
+          o.v = k * .62;
+          o.c = k > .84 ? 0 : k > .52 ? 1 : 2;
+        } else if (w1 > .63) {
+          o.v = sm(.63, .88, w1) * .28;
+          o.c = 3;
+        }
+      }
+    },
+    smokedgold: {
+      pal: ['#fff2d6', '#e0b86c', '#9c783c', '#4a3820', '#241c12'],
+      ink: '#090807', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#080706'], [.55, '#120f0b'], [1, '#1a150e']]);
+        glow(g, w * .5, h * .45, h * .52, '#e0b86c14');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Rare subtle floating champagne-gold dust motes
+        const sp = hash(i * 29 + 5, j * 37 + 13);
+        if (sp > .986) {
+          const tw = .4 + .6 * Math.sin(t * 1.6 + sp * 95);
+          o.v = .35 + .55 * tw;
+          o.c = sp > .994 ? 0 : 1;
+          o.g = 1;
+          return;
+        }
+        const w1 = fbm(x * 1.6 - t * .02, y * 1.8 + t * .015);
+        const fold = Math.sin((x * 1.9 - y * 2.6 + w1 * 2.5) * 2.6 + t * .22);
+        const ridge = Math.abs(fold);
+        if (ridge > .80) {
+          const k = sm(.80, .99, ridge);
+          o.v = k * .60;
+          o.c = k > .85 ? 0 : k > .52 ? 1 : 2;
+        } else if (w1 > .64) {
+          o.v = sm(.64, .88, w1) * .26;
+          o.c = 3;
+        }
+      }
+    },
+    midnightsage: {
+      pal: ['#dff5e6', '#84c49a', '#487a5b', '#23402e', '#13241a'],
+      ink: '#070d0a', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#060c09'], [.5, '#0c1711'], [1, '#13241b']]);
+        glow(g, w * .5, h * .55, h * .52, '#84c49a12');
+      },
+      f(x, y, t, A, o, i, j) {
+        const w1 = fbm(x * 1.5 + t * .018, y * 1.5 - t * .016);
+        const topo = Math.abs(tri(w1 * 5.2 + t * .04) - .5) * 2;
+        if (topo > .84) {
+          const k = sm(.84, .99, topo);
+          o.v = k * .58;
+          o.c = k > .8 ? 0 : k > .45 ? 1 : 2;
+        } else if (w1 > .64) {
+          o.v = sm(.64, .88, w1) * .25;
+          o.c = 3;
+        }
+      }
+    },
+    rosemauve: {
+      pal: ['#ffe8f0', '#e8a3b8', '#a35874', '#52283a', '#29141e'],
+      ink: '#11090e', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#0f080c'], [.55, '#1b0f17'], [1, '#261420']]);
+        glow(g, w * .5, h * .48, h * .52, '#e8a3b816');
+      },
+      f(x, y, t, A, o, i, j) {
+        const w1 = fbm(x * 1.55 + t * .02, y * 1.7 + t * .016);
+        const w2 = fbm(x * 1.55 + 6.1 - t * .015, y * 1.7 + 1.9 - t * .018);
+        const fold = Math.sin((x * 2.0 + y * 2.5 + w1 * 2.2 + w2 * 1.4) * 2.5 - t * .24);
+        const ridge = Math.abs(fold);
+        if (ridge > .79) {
+          const k = sm(.79, .99, ridge);
+          o.v = k * .62;
+          o.c = k > .84 ? 0 : k > .5 ? 1 : 2;
+        } else if (w1 > .63) {
+          o.v = sm(.63, .88, w1) * .28;
+          o.c = 3;
+        }
+      }
+    },
+    warmespresso: {
+      pal: ['#fff0e3', '#d9a477', '#8f603f', '#4a2f1e', '#261810'],
+      ink: '#0e0907', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#0d0806'], [.55, '#19100c'], [1, '#241711']]);
+        glow(g, w * .5, h * .65, h * .52, '#d9a47714');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Gentle rising warm coffee-crema ribbons
+        const w1 = fbm(x * 1.8 - t * .018, y * 2.2 + t * .045);
+        const ribbon = Math.sin(x * 3.2 + w1 * 4.0 - t * .3);
+        const k = Math.abs(ribbon);
+        if (k > .80) {
+          const m = sm(.80, .99, k);
+          o.v = m * .58;
+          o.c = m > .84 ? 0 : m > .5 ? 1 : 2;
+          o.g = m > .9 ? 14 : -1;
+        } else if (w1 > .62) {
+          o.v = sm(.62, .88, w1) * .28;
+          o.c = 3;
+        }
+      }
+    },
+    nordfrost: {
+      pal: ['#e5f4f8', '#88c0d0', '#5e81ac', '#3b4d66', '#222d3d'],
+      ink: '#0d1117', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#0c1017'], [.55, '#131a24'], [1, '#1a2433']]);
+        glow(g, w * .5, h * .35, h * .52, '#88c0d016');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Crisp Nordic topographic elevation contours
+        const n = fbm(x * 1.85 + t * .015, y * 1.85 - t * .012);
+        const line = Math.abs(tri(n * 6.5) - .5) * 2;
+        if (line > .86) {
+          const k = sm(.86, .99, line);
+          o.v = k * .65;
+          o.c = n > .62 ? 0 : n > .48 ? 1 : 2;
+        } else if (n > .66) {
+          o.v = sm(.66, .9, n) * .25;
+          o.c = 3;
+        }
+      }
+    },
+    copperdusk: {
+      pal: ['#ffe7d9', '#e8875a', '#a84f2d', '#542616', '#2b140c'],
+      ink: '#110a07', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#100906'], [.55, '#1d100a'], [1, '#2b160d']]);
+        glow(g, w * .5, h * .75, h * .55, '#e8875a1a');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Soft horizontal dusk waves glowing in burnished copper
+        for (let k = 0; k < 5; k++) {
+          const wy = .28 + k * .14 + .045 * Math.sin(x * (1.8 + k * .35) + t * (.22 + k * .05) + k * 2.1);
+          const d = Math.abs(y - wy);
+          if (d < .022) {
+            const c = sm(.022, 0, d);
+            o.v = c * .68;
+            o.c = c > .78 ? 0 : c > .45 ? 1 : 2;
+            o.g = d < .007 ? 14 : -1;
+            return;
+          }
+        }
+        const m = fbm(x * 2.0 + t * .02, y * 2.4);
+        if (m > .66) { o.v = sm(.66, .9, m) * .3; o.c = 3; }
+      }
+    },
+    kyotopaper: {
+      pal: ['#4a6b52', '#7a947d', '#a6b3a3', '#c8c4b4', '#52524c'],
+      ink: '#faf8f2', inkA: .38,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#f7f4ed'], [1, '#eae4d7']]);
+      },
+      f(x, y, t, A, o, i, j) {
+        // Serene minimal sumi-e ink-wash contour whispers on warm Washi paper
+        const w1 = fbm(x * 1.4 + t * .012, y * 1.6 - t * .01);
+        const fold = Math.sin((x * 1.7 + y * 2.2 + w1 * 2.4) * 2.4 - t * .16);
+        const ridge = Math.abs(fold);
+        if (ridge > .84) {
+          const k = sm(.84, .99, ridge);
+          o.v = k * .52;
+          o.c = k > .78 ? 0 : 1;
+        } else if (w1 > .68) {
+          o.v = sm(.68, .9, w1) * .25;
+          o.c = 2;
+        }
+      }
+    },
+    lilacmist: {
+      pal: ['#6c4bb8', '#9678d9', '#bca6eb', '#dcd0f5', '#7d7099'],
+      ink: '#f9f7fd', inkA: .36,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#f5f2fc'], [.6, '#ebe5f7'], [1, '#dfd6f2']]);
+        glow(g, w * .5, h * .3, h * .5, '#ffffff88');
+      },
+      f(x, y, t, A, o, i, j) {
+        const w1 = fbm(x * 1.5 - t * .016, y * 1.7 + t * .014);
+        const fold = Math.sin((x * 1.9 + y * 2.3 + w1 * 2.2) * 2.4 + t * .2);
+        const ridge = Math.abs(fold);
+        if (ridge > .82) {
+          const k = sm(.82, .99, ridge);
+          o.v = k * .55;
+          o.c = k > .8 ? 0 : k > .45 ? 1 : 2;
+        } else if (w1 > .66) {
+          o.v = sm(.66, .9, w1) * .26;
+          o.c = 2;
+        }
+      }
+    },
+    cobaltpulse: {
+      pal: ['#dff4ff', '#4dc4ff', '#2563eb', '#173680', '#0d1d4d'],
+      ink: '#04081a', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#030717'], [.55, '#071133'], [1, '#0d1d4f']]);
+        glow(g, w * .5, h * .5, h * .55, '#4dc4ff18');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Sleek diagonal electric-cobalt silk waves
+        const n = fbm(x * 1.9 + t * .03, y * 1.9 - t * .025);
+        const wave = Math.sin((x * 3.4 - y * 2.6) * 2.2 + n * 2.8 - t * .45);
+        const k = Math.abs(wave);
+        if (k > .82) {
+          const m = sm(.82, .99, k);
+          o.v = m * .72;
+          o.c = m > .86 ? 0 : m > .52 ? 1 : 2;
+          o.g = m > .92 ? 17 : -1;
+        } else if (n > .64) {
+          o.v = sm(.64, .9, n) * .3;
+          o.c = 3;
+        }
+      }
+    },
+    lighthouse: {
+      // Sweeping golden lighthouse beam over rocky headland & dark sea
+      pal: ['#fff5cc', '#ffd86b', '#d94848', '#e6edf7', '#2b476e', '#131d2e', '#6cb2eb'],
+      ink: '#080e1a', inkA: .34,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#050914'], [.62, '#0c182b'], [.78, '#0b2038'], [1, '#061121']]);
+        glow(g, w * .84, h * .34, h * .36, '#ffd86b28');
+      },
+      f(x, y, t, A, o, i, j) {
+        const lx = A * .84, ly = .34;
+        // Rocky cliff headland on the right
+        const cliff = .76 - .19 * Math.exp(-Math.pow((x - A * .89) / .22, 2)) - .03 * noise(x * 7, 2.1);
+        // Red & white striped lighthouse tower standing on the cliff
+        const dx = x - lx;
+        if (y >= .32 && y <= .64) {
+          const halfW = .018 + (y - .32) * .065;
+          if (Math.abs(dx) < halfW) {
+            o.t = 1;
+            const stripe = Math.floor((y - .32) * 18) % 2;
+            o.c = y < .37 ? 0 : stripe === 0 ? 2 : 3;
+            return;
+          }
+        }
+        // Lantern room dome
+        if (Math.hypot(dx, y - .31) < .024) {
+          o.t = 1; o.c = 0; return;
+        }
+        if (y > cliff && y < .79) {
+          o.t = 1; o.c = 5; return;
+        }
+        // Sweeping golden lighthouse searchlight beam (rotates smoothly across sky)
+        if (y < .78) {
+          const beamAng = Math.PI + .38 * Math.sin(t * .65);
+          const bx = x - lx, by = y - ly;
+          const dist = Math.hypot(bx, by);
+          if (dist > .025) {
+            const ang = Math.atan2(by, bx);
+            let diff = Math.abs(ang - beamAng);
+            if (diff > Math.PI) diff = 2 * Math.PI - diff;
+            const cone = .14 + dist * .04;
+            if (diff < cone) {
+              const strength = sm(cone, 0, diff) * sm(A * .95, .05, dist);
+              o.v = Math.max(o.v, strength * .95);
+              o.c = diff < cone * .42 ? 0 : 1;
+            }
+          }
+        }
+        // Rolling ocean waves + moonlight reflections
+        if (y >= .76) {
+          const wave = Math.sin(x * 8.5 - t * 1.6 + y * 14) + .5 * Math.sin(x * 16 + t * 2.2);
+          if (wave > .75) {
+            o.v = .55 + .35 * sm(.75, 1.5, wave);
+            o.c = Math.abs(x - lx) < .28 ? 1 : 6;
+            o.g = 14;
+            return;
+          }
+          // Blinking harbor buoy on left
+          const by = .83 + .012 * Math.sin(t * 2.4);
+          if (Math.hypot(x - A * .16, y - by) < .014) {
+            o.v = Math.sin(t * 3.5) > 0 ? 1 : .25;
+            o.c = 2; o.g = 15; return;
+          }
+          o.v = .26; o.c = 4; return;
+        }
+        // Stars in dark sky
+        const st = hash(i * 19 + 3, j * 23 + 7);
+        if (st > .974 && o.v < .15) {
+          o.v = .35 + .55 * (.5 + .5 * Math.sin(t * 2 + st * 80));
+          o.c = 3; o.g = 1;
+        }
+      }
+    },
+    orbitstation: {
+      // Curved glowing Earth horizon + drifting Space Station with solar wings
+      pal: ['#ffffff', '#7ce0ff', '#2b82e6', '#103c8c', '#ffd670', '#a8b8d0', '#3a4e73'],
+      ink: '#040814', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#02040a'], [.68, '#050b1a'], [1, '#0a224a']]);
+        glow(g, w * .5, h * 1.18, h * .72, '#3db8ff38');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Giant curved Earth arc along the bottom
+        const ecx = A * .5, ecy = 2.15, er = 1.42;
+        const ed = Math.hypot(x - ecx, y - ecy);
+        if (ed < er) {
+          const cloud = fbm(x * 3.8 + t * .025, y * 4.5);
+          const rim = sm(.07, 0, er - ed);
+          if (rim > .35) { o.t = 1; o.c = 1; return; }
+          o.t = 1;
+          o.c = cloud > .62 ? 0 : cloud > .46 ? 2 : 3;
+          return;
+        }
+        // Thin glowing cyan atmosphere halo above Earth
+        if (ed < er + .055) {
+          o.v = sm(er + .055, er, ed) * .95;
+          o.c = 1;
+          return;
+        }
+        // Drifting Space Station with truss + dual solar panel arrays
+        const sx = wrap(A * .15 + t * .032, A + .5) - .25;
+        const sy = .28 + .025 * Math.sin(t * .4);
+        const dx = x - sx, dy = y - sy;
+        // Central habitat truss
+        if (Math.abs(dx) < .095 && Math.abs(dy) < .011) {
+          o.t = 1; o.c = 0; return;
+        }
+        if (Math.abs(dx) < .018 && Math.abs(dy) < .032) {
+          o.t = 1; o.c = 5; return;
+        }
+        // Four solar wing panels (left/right pairs)
+        const inWingX = (Math.abs(Math.abs(dx) - .065) < .024);
+        const inWingY = (Math.abs(dy) > .016 && Math.abs(dy) < .072);
+        if (inWingX && inWingY) {
+          o.t = 1; o.c = 4; return;
+        }
+        // Blinking docking beacon
+        if (Math.hypot(dx, dy - .034) < .01) {
+          if (Math.sin(t * 4.2) > .2) { o.v = 1; o.c = 1; o.g = 6; return; }
+        }
+        // Crisp starfield
+        const st = hash(i * 23 + 11, j * 29 + 5);
+        if (st > .968) {
+          const tw = .4 + .6 * Math.sin(t * 1.8 + st * 110);
+          o.v = .35 + .6 * tw;
+          o.c = st > .99 ? 0 : st > .98 ? 1 : 5;
+          o.g = st > .993 ? 6 : 1;
+        }
+      }
+    },
+    forestcamp: {
+      // Pine silhouettes + glowing A-frame tent + crackling campfire + crescent moon
+      pal: ['#fff0b8', '#ff9838', '#e04820', '#2b4d38', '#15291e', '#d6e8ff', '#5c736b'],
+      ink: '#070f0c', inkA: .35,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#050a10'], [.58, '#0c181a'], [1, '#12241a']]);
+        glow(g, w * .18, h * .82, h * .34, '#ff882834');
+        glow(g, w * .82, h * .18, h * .28, '#d6e8ff20');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Crescent moon in upper right
+        const m1 = Math.hypot(x - A * .82, y - .18);
+        const m2 = Math.hypot(x - (A * .82 + .035), y - .165);
+        if (m1 < .065 && m2 > .055) { o.t = 1; o.c = 5; return; }
+
+        // Layered pine trees framing left and right edges
+        const trees = [[.05, .42, .11], [.12, .50, .09], [.88, .44, .11], [.95, .38, .12], [.79, .54, .085]];
+        for (let k = 0; k < trees.length; k++) {
+          const tx = A * trees[k][0], top = trees[k][1], w0 = trees[k][2];
+          if (y >= top && y <= .90) {
+            const p = (y - top) / (.90 - top);
+            const tier = (p * 4.5) % 1;
+            const half = w0 * (.22 + .78 * p) * (.55 + .45 * tier);
+            if (Math.abs(x - tx) < half) {
+              o.t = 1; o.c = k % 2 ? 3 : 4; return;
+            }
+          }
+        }
+
+        // Warm glowing A-frame tent on the left clearing
+        const tentX = A * .23, tentBase = .88, tentTop = .70;
+        if (y >= tentTop && y <= tentBase) {
+          const p = (y - tentTop) / (tentBase - tentTop);
+          const half = p * .105;
+          if (Math.abs(x - tentX) < half) {
+            const inner = Math.abs(x - tentX) < half * .55 && p > .3;
+            o.t = 1;
+            o.c = inner ? 0 : 1;
+            return;
+          }
+        }
+
+        // Crackling campfire right next to the tent
+        const fx = A * .13, fy = .87;
+        const fdx = x - fx, fdy = fy - y;
+        if (fdy >= 0 && fdy < .13) {
+          const sway = .012 * Math.sin(t * 9 + fdy * 40);
+          const fw = .034 * (1 - fdy / .13);
+          if (Math.abs(fdx - sway) < fw) {
+            o.t = 1;
+            o.c = fdy < .045 ? 0 : fdy < .085 ? 1 : 2;
+            return;
+          }
+        }
+        // Rising campfire sparks
+        for (let k = 0; k < 10; k++) {
+          const sy = .82 - wrap(t * (.12 + .06 * hash(k, 3)) + hash(k, 5), .55);
+          const sx = fx + .045 * Math.sin(t * 2.5 + k * 2.1) + (.5 - hash(k, 7)) * .06;
+          if (Math.hypot(x - sx, y - sy) < .012) {
+            o.v = sm(.28, .75, sy); o.c = k % 2 ? 0 : 1; o.g = 6; return;
+          }
+        }
+
+        // Dark forest floor
+        if (y > .88) { o.t = 1; o.c = 4; return; }
+
+        // Twinkling night sky stars
+        const st = hash(i * 17 + 1, j * 31 + 9);
+        if (st > .973 && y < .62) {
+          o.v = .35 + .55 * (.5 + .5 * Math.sin(t * 1.9 + st * 90));
+          o.c = 5; o.g = 1;
+        }
+      }
+    },
+    deepwhale: {
+      // Majestic glowing whale gliding through midnight ocean with light shafts & bubbles
+      pal: ['#bdf6ff', '#48e0ff', '#1c8ab8', '#0e4973', '#ffffff', '#0a2d4d'],
+      ink: '#04101f', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#07223a'], [.45, '#041426'], [1, '#020a14']]);
+        glow(g, w * .35, h * .05, h * .55, '#48e0ff24');
+      },
+      // Everything that only depends on time is computed once per frame here instead of once per cell in f().
+      pre(t, A) {
+        const s = this;
+        s.pt = t; s.pa = A;
+        s.wx = wrap(t * .065 + .3, A + .9) - .45;
+        s.wy = .46 + .05 * Math.sin(t * .55);
+        s.tw = t * 2.6;
+        if (!s.bx) { s.bx = new Float64Array(12); s.by = new Float64Array(12); s.fx = new Float64Array(6); s.fy = new Float64Array(6); }
+        for (let k = 0; k < 12; k++) {
+          s.bx[k] = wrap(s.wx - .15 - hash(k, 3) * .45 + .02 * Math.sin(t * 2 + k), A + .2) - .1;
+          s.by[k] = wrap(s.wy + .06 - t * (.04 + .03 * hash(k, 7)) - hash(k, 5) * .6, 1.05);
+        }
+        const fx0 = wrap(A - t * .09, A + .4) - .2;
+        for (let k = 0; k < 6; k++) {
+          s.fx[k] = fx0 + (hash(k, 11) - .5) * .18;
+          s.fy[k] = .74 + (hash(k, 13) - .5) * .11 + .015 * Math.sin(t * 3 + k);
+        }
+      },
+      f(x, y, t, A, o, i, j) {
+        const s = this;
+        if (s.pt !== t || s.pa !== A) s.pre(t, A);
+        // Swimming bioluminescent whale moving smoothly left-to-right
+        const dx = x - s.wx, dy = y - s.wy;
+        // Body ellipse + tapered tail + waving fluke (only cells inside the whale's bounding box can hit)
+        if (dx > -.29 && dx <= .17 && dy > -.115 && dy < .115) {
+          const tailWave = .035 * Math.sin(s.tw - dx * 9);
+          const inHead = dx >= -.04 && dx <= .17 && Math.hypot(dx / .17, (dy + .005) / .072) < 1;
+          const inTail = dx < -.04 && dx > -.24 && Math.abs(dy - tailWave * sm(-.04, -.22, dx)) < (.068 * Math.pow(1 - (-dx - .04) / .22, 1.15) + .008);
+          const inFluke = dx <= -.21 && dx > -.29 && Math.abs(dy - tailWave) < .058 * sm(-.21, -.27, dx) && Math.abs(dy - tailWave) > .012 * sm(-.23, -.29, dx);
+          const inFin = dx > -.01 && dx < .07 && dy > .035 && dy < .11 && Math.abs(dx - (.04 - (dy - .04) * .6)) < .024;
+          if (inHead || inTail || inFluke || inFin) {
+            const belly = dy > .025 && inHead;
+            const rim = dy < -.045 && inHead;
+            o.t = 1;
+            o.c = rim ? 0 : belly ? 1 : 2;
+            return;
+          }
+        }
+        // Trailing rising bubbles behind the whale
+        const bx = s.bx, by = s.by;
+        for (let k = 0; k < 12; k++) {
+          const ex = x - bx[k];
+          if (ex > -.012 && ex < .012) {
+            const ey = y - by[k];
+            if (ex * ex + ey * ey < .000144) { o.v = .85; o.c = 4; o.g = 15; return; }
+          }
+        }
+        // Small darting school of glowing fish near lower right
+        if (y > .66 && y < .82) {
+          const fx = s.fx, fy = s.fy;
+          for (let k = 0; k < 6; k++) {
+            if (Math.abs(x - fx[k]) < .018 && Math.abs(y - fy[k]) < .009) {
+              o.v = .9; o.c = 0; o.g = 12; return;
+            }
+          }
+        }
+        // Diagonal moonlight shafts from ocean surface
+        const ray = Math.sin((x * 4.5 - y * 2.2) * 2.4 + t * .25);
+        if (y < .78 && ray > .65) {
+          o.v = sm(.65, 1, ray) * sm(.78, 0, y) * .42;
+          o.c = 1;
+        }
+      }
+    },
+    nighttrain: {
+      // Glowing night train crossing arched viaduct bridge under full moon & drifting steam
+      pal: ['#ffe380', '#ffae33', '#eef4ff', '#9aa6c9', '#2b2d52', '#14152b', '#4d5082'],
+      ink: '#090a18', inkA: .34,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#070917'], [.55, '#13152e'], [1, '#1d1836']]);
+        glow(g, w * .18, h * .22, h * .34, '#eef4ff26');
+      },
+      f(x, y, t, A, o, i, j) {
+        const trackY = .72;
+        // Full moon upper left
+        if (Math.hypot(x - A * .18, y - .22) < .072) { o.t = 1; o.c = 2; return; }
+
+        // Gliding train along the viaduct (wraps smoothly across width)
+        const trainHead = wrap(t * .16, A + 1.1) - .3;
+        const dx = trainHead - x; // 0 at front of locomotive, positive behind
+        if (dx >= 0 && dx < .78 && y > trackY - .072 && y < trackY) {
+          const carPos = dx % .18;
+          if (carPos > .018) { // gap between train cars
+            // Glowing yellow passenger windows
+            const inWinY = y > trackY - .052 && y < trackY - .026;
+            const winSlot = ((carPos - .02) * 32) % 1;
+            if (inWinY && carPos > .032 && carPos < .165 && winSlot > .25 && winSlot < .75) {
+              o.t = 1; o.c = 0; return;
+            }
+            // Headlight beam at locomotive front
+            o.t = 1; o.c = 5; return;
+          }
+        }
+        // Warm headlight cone in front of locomotive
+        if (dx < 0 && dx > -.18 && y > trackY - .06 && y < trackY + .01) {
+          const spread = .012 + (-dx) * .18;
+          if (Math.abs(y - (trackY - .03)) < spread) {
+            o.v = sm(-.18, 0, dx) * .85; o.c = 0; return;
+          }
+        }
+        // Puffing white steam clouds drifting up and back from locomotive chimney
+        for (let k = 0; k < 8; k++) {
+          const age = (t * .8 + k * .45) % 3.2;
+          const px = trainHead - .04 - age * .11;
+          const py = trackY - .085 - age * .075 + .015 * Math.sin(t * 2 + k);
+          const pr = .018 + age * .018;
+          const pd = Math.hypot(x - px, y - py);
+          if (pd < pr) {
+            o.v = sm(pr, 0, pd) * (1 - age / 3.2) * .78;
+            o.c = 2;
+            return;
+          }
+        }
+
+        // Arched stone viaduct bridge below track
+        if (y >= trackY) {
+          if (y < trackY + .026) { o.t = 1; o.c = 5; return; }
+          const archPeriod = .26;
+          const ax = wrap(x, archPeriod) - archPeriod * .5;
+          const archHole = y > trackY + .055 && Math.hypot(ax / .095, (y - (trackY + .15)) / .10) < 1;
+          const archStem = y > trackY + .15 && Math.abs(ax) < .095;
+          if (!archHole && !archStem) {
+            o.t = 1; o.c = 4; return;
+          }
+        }
+
+        // Distant rolling hills behind viaduct
+        const hill = .82 - .08 * Math.sin(x * 2.1 + .6) - .04 * noise(x * 4, 2.2);
+        if (y > hill && y < trackY) { o.t = 1; o.c = 4; return; }
+
+        // Starry night sky
+        const st = hash(i * 19 + 5, j * 29 + 3);
+        if (st > .972 && y < trackY) {
+          o.v = .35 + .55 * (.5 + .5 * Math.sin(t * 2.1 + st * 95));
+          o.c = st > .99 ? 0 : 3; o.g = 1;
+        }
+      }
+    },
+    skyislands: {
+      // Daylight fantasy floating islands with cascading waterfalls, clouds & birds (Light Theme)
+      pal: ['#4e9c5a', '#7bc468', '#8a6d56', '#5c4738', '#42a8e6', '#ffffff', '#325066'],
+      ink: '#ffffff', inkA: .38,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#a8dcff'], [.55, '#d4eeff'], [1, '#edf7ff']]);
+        glow(g, w * .5, h * .15, h * .55, '#ffffff99');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Two floating islands gently bobbing up and down
+        const islands = [
+          [A * .18, .38 + .025 * Math.sin(t * .7), .14, .16],
+          [A * .82, .32 + .025 * Math.sin(t * .7 + 2.2), .16, .18]
+        ];
+        for (let k = 0; k < islands.length; k++) {
+          const ix = islands[k][0], iy = islands[k][1], rw = islands[k][2], rh = islands[k][3];
+          const dx = x - ix, dy = y - iy;
+          // Green grassy cap on top
+          if (dy >= -.028 && dy <= .022 && Math.abs(dx) < rw * (1 - Math.abs(dy) * 8)) {
+            o.t = 1; o.c = dy < 0 ? 1 : 0; return;
+          }
+          // Tapered rocky floating underside
+          if (dy > .018 && dy < rh) {
+            const p = dy / rh;
+            const half = rw * Math.pow(1 - p, .85) * (.85 + .15 * noise(x * 16 + k * 5, y * 12));
+            if (Math.abs(dx) < half) {
+              o.t = 1; o.c = dx > 0 ? 3 : 2; return;
+            }
+          }
+          // Cascading sparkling waterfall pouring off the island edge
+          const wfX = ix + (k === 0 ? rw * .45 : -rw * .45);
+          if (y > iy + .01 && Math.abs(x - wfX) < .016) {
+            const flow = .5 + .5 * Math.sin(y * 55 - t * 6.5 + k);
+            o.v = .55 + .45 * flow;
+            o.c = flow > .6 ? 5 : 4;
+            o.g = 16;
+            return;
+          }
+        }
+        // Gliding birds in the sky
+        for (let k = 0; k < 5; k++) {
+          const bx = wrap(t * (.055 + k * .01) + hash(k, 7) * A, A + .2) - .1;
+          const by = .18 + hash(k, 9) * .28 + .02 * Math.sin(t * 2.5 + k);
+          if (Math.hypot(x - bx, y - by) < .014) {
+            o.v = .9; o.c = 6; o.g = Math.sin(t * 6 + k * 2) > 0 ? 12 : 13; return;
+          }
+        }
+        // Soft drifting clouds near bottom
+        const cl = fbm(x * 2.1 - t * .03, y * 3.4);
+        if (y > .64 && cl > .54) {
+          o.v = sm(.54, .82, cl) * .75;
+          o.c = 5;
+        }
+      }
+    },
+    moonpagoda: {
+      // Multi-tiered Japanese pagoda silhouette + giant golden harvest moon + pond reflection + fireflies
+      pal: ['#fff0c2', '#ffc466', '#e05848', '#2a1630', '#160b1c', '#8a486e'],
+      ink: '#0d0714', inkA: .34,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#0c0612'], [.65, '#1e0f24'], [.74, '#29142b'], [1, '#100817']]);
+        glow(g, w * .22, h * .34, h * .42, '#ffc46634');
+      },
+      f(x, y, t, A, o, i, j) {
+        const pondY = .74;
+        const mx = A * .22, my = .34;
+        // Giant golden harvest moon on the left
+        if (y < pondY && Math.hypot(x - mx, y - my) < .135) {
+          o.t = 1; o.c = 0; return;
+        }
+        // Shimmering golden moon reflection on the pond below
+        if (y >= pondY) {
+          const ripple = Math.sin(y * 75 - t * 2.4 + Math.sin(x * 8) * 1.5);
+          const rx = Math.abs(x - mx);
+          if (rx < .12 * (1 + (y - pondY) * 1.8) && ripple > .1) {
+            o.v = sm(.14, 0, rx) * (.55 + .45 * ripple);
+            o.c = ripple > .65 ? 0 : 1;
+            o.g = 14;
+            return;
+          }
+          if (ripple > .72) { o.v = .32; o.c = 5; o.g = 14; }
+          return;
+        }
+        // 4-tier Japanese pagoda silhouette on the right
+        const px = A * .84;
+        const dx = Math.abs(x - px);
+        // Spire at top
+        if (y >= .18 && y < .26 && dx < .007) { o.t = 1; o.c = 3; return; }
+        for (let tier = 0; tier < 4; tier++) {
+          const ty = .26 + tier * .115;
+          const roofW = .065 + tier * .022;
+          const wallW = .042 + tier * .014;
+          // Curved upturned eaves roof
+          const curve = .012 * Math.pow(dx / roofW, 2);
+          if (dx < roofW && y >= ty - curve && y < ty + .026) {
+            o.t = 1; o.c = 4; return;
+          }
+          // Wall + glowing warm golden lantern window in center
+          if (dx < wallW && y >= ty + .026 && y < ty + .115) {
+            if (dx < .014 && y > ty + .048 && y < ty + .095) {
+              o.t = 1; o.c = 1; return;
+            }
+            o.t = 1; o.c = 3; return;
+          }
+        }
+        // Floating golden fireflies
+        for (let k = 0; k < 12; k++) {
+          const fx = wrap(hash(k, 3) * A + .06 * Math.sin(t * .6 + k * 2.1), A);
+          const fy = .2 + hash(k, 5) * .5 + .04 * Math.cos(t * .8 + k * 1.7);
+          const fd = Math.hypot(x - fx, y - fy);
+          if (fd < .016) {
+            const pulse = .35 + .65 * (.5 + .5 * Math.sin(t * 3.1 + k * 4));
+            o.v = pulse; o.c = pulse > .7 ? 0 : 1; o.g = 6; return;
+          }
+        }
+      }
+    },
+    mantareef: {
+      // Graceful gliding manta rays + seabed coral silhouettes + rising bubbles + reef fish
+      pal: ['#4df5e4', '#1cc2c7', '#0e6d7d', '#ff7b9c', '#ffd166', '#e8fffc', '#073540'],
+      ink: '#041c24', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#07323d'], [.55, '#05222c'], [1, '#03151c']]);
+        glow(g, w * .5, h * .05, h * .55, '#4df5e424');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Two graceful manta rays gliding smoothly across the reef
+        const mantas = [
+          [wrap(t * .085 + .2, A + .6) - .3, .34 + .06 * Math.sin(t * .6), 1.0],
+          [wrap(t * .065 + A * .65, A + .6) - .3, .56 + .05 * Math.cos(t * .5 + 1.5), .72]
+        ];
+        for (let k = 0; k < mantas.length; k++) {
+          const mx = mantas[k][0], my = mantas[k][1], sc = mantas[k][2];
+          const dx = (x - mx) / sc, dy = (y - my) / sc;
+          const flap = .028 * Math.sin(t * 2.8 + k * 2) * Math.abs(dy / .11);
+          // Diamond wing body + long whip tail
+          const inWing = Math.abs(dx - flap) * 1.35 + Math.abs(dy) * 1.1 < .115;
+          const inTail = dx < -.06 && dx > -.22 && Math.abs(dy - .015 * Math.sin(t * 3.5 + dx * 18)) < .009;
+          if (inWing || inTail) {
+            o.t = 1;
+            o.c = Math.abs(dy) > .065 ? 0 : 1;
+            return;
+          }
+        }
+        // Rising bubble streams from coral seabed
+        for (let k = 0; k < 14; k++) {
+          const bx = A * (.08 + .84 * hash(k, 11)) + .018 * Math.sin(t * 2.2 + k);
+          const by = 1.02 - wrap(t * (.07 + .05 * hash(k, 13)) + hash(k, 17), 1.05);
+          if (Math.hypot(x - bx, y - by) < .012) {
+            o.v = .85; o.c = 5; o.g = 15; return;
+          }
+        }
+        // Swaying coral reef silhouettes along the bottom
+        const sway = .015 * Math.sin(t * 1.6 + x * 12);
+        const coralH = .88 - .11 * Math.pow(tri((x + sway) * 3.2), 2.0) - .05 * noise(x * 9, 4.1);
+        if (y > coralH) {
+          o.t = 1;
+          const tip = y < coralH + .028;
+          o.c = tip ? ((Math.floor(x * 7) % 2) ? 3 : 4) : 6;
+          return;
+        }
+        // Subtle turquoise water caustics
+        const caust = fbm(x * 3.6 - t * .12, y * 2.8 + t * .06);
+        if (y < .65 && caust > .68) {
+          o.v = sm(.68, .9, caust) * sm(.65, 0, y) * .42;
+          o.c = 0;
+        }
+      }
+    },
+    cherrybridge: {
+      // Vermilion arched Japanese garden bridge, swaying willow fronds & floating glowing water lanterns
+      pal: ['#e63946', '#ff8fa3', '#ffe599', '#6ba368', '#2a4d38', '#42386e', '#1a1530'],
+      ink: '#0d0918', inkA: .34,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#0a0714'], [.62, '#171129'], [.68, '#1e1636'], [1, '#0d0a1a']]);
+        glow(g, w * .5, h * .68, h * .45, '#ff8fa322');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Swaying willow vines hanging from top corners
+        const nearEdge = x < A * .22 || x > A * .78;
+        if (nearEdge && y < .52) {
+          const strand = Math.floor(x * 16);
+          const sway = .028 * Math.sin(t * 1.1 + strand * 1.7 + y * 5) * y;
+          const dist = Math.abs(wrap(x + sway, 1 / 16) - 1 / 32);
+          const maxLen = .24 + .26 * hash(strand, 19);
+          if (y < maxLen && dist < .009) {
+            o.v = .75; o.c = hash(strand, j) > .5 ? 3 : 4; o.g = 16; return;
+          }
+        }
+        // Curved vermilion arched bridge on right-side pond
+        const bx = x - A * .78;
+        if (Math.abs(bx) < .24) {
+          const arch = .68 - .10 * Math.cos((bx / .24) * Math.PI * .5);
+          // Bridge deck
+          if (y >= arch && y < arch + .028) { o.t = 1; o.c = 0; return; }
+          // Upper handrail + vertical posts
+          if (Math.abs(y - (arch - .042)) < .010) { o.t = 1; o.c = 0; return; }
+          if (y > arch - .042 && y < arch && Math.abs(wrap(bx, .06) - .03) < .008) { o.t = 1; o.c = 1; return; }
+        }
+        // Floating glowing paper lanterns drifting slowly across pond
+        for (let k = 0; k < 7; k++) {
+          const lx = wrap(t * (.018 + .008 * hash(k, 3)) + hash(k, 5) * A, A + .2) - .1;
+          const ly = .74 + hash(k, 7) * .20 + .008 * Math.sin(t * 1.8 + k * 2);
+          const d = Math.hypot(x - lx, y - ly);
+          if (d < .02) { o.t = 1; o.c = 2; return; }
+          if (d < .055) { o.v = sm(.055, .02, d) * .65; o.c = 2; }
+        }
+        // Pond water ripples
+        if (y > .68) {
+          const rip = Math.sin(y * 65 - t * 1.6 + Math.sin(x * 6) * 2);
+          if (rip > .65) { o.v = Math.max(o.v, .38); o.c = 5; o.g = 14; }
+          return;
+        }
+        // Drifting cherry blossom petals
+        for (let k = 0; k < 10; k++) {
+          const px = wrap(hash(k, 11) * A + t * .04 + .03 * Math.sin(t + k), A);
+          const py = wrap(hash(k, 13) + t * .03, .72);
+          if (Math.hypot(x - px, y - py) < .014) { o.v = .9; o.c = 1; o.g = 20; return; }
+        }
+      }
+    },
+    cybercity: {
+      // Blade Runner 2049 amber smog megastructures + streaking flying spinner cars + hazy sun
+      pal: ['#ffe0a3', '#ff9642', '#cc4b1f', '#592010', '#2b1008', '#ff3b4d', '#ffffff'],
+      ink: '#1a0a04', inkA: .34,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#261006'], [.45, '#471e0b'], [.72, '#692d0e'], [1, '#1a0b05']]);
+        glow(g, w * .5, h * .42, h * .48, '#ffaa4438');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Giant pale hazy desert-smog sun in upper center-left
+        const sd = Math.hypot(x - A * .26, y - .30);
+        if (sd < .125) { o.t = 1; o.c = 0; return; }
+        if (sd < .24) { o.v = sm(.24, .125, sd) * .6; o.c = 1; }
+
+        // Streaking flying spinner cars with red/white light trails
+        for (let k = 0; k < 6; k++) {
+          const dir = k % 2 === 0 ? 1 : -1;
+          const speed = .22 + .18 * hash(k, 3);
+          const cx = dir > 0 ? wrap(t * speed + hash(k, 5) * A, A + .4) - .2 : A - wrap(t * speed + hash(k, 5) * A, A + .4) + .2;
+          const cy = .36 + .34 * hash(k, 7);
+          const along = dir > 0 ? cx - x : x - cx;
+          if (along >= 0 && along < .11 && Math.abs(y - cy) < .009) {
+            o.v = 1 - along / .11;
+            o.c = along < .02 ? 6 : (dir > 0 ? 5 : 0);
+            o.g = along < .02 ? 15 : 3;
+            return;
+          }
+        }
+
+        // Monolithic brutalist pyramidal megastructures framing left & right
+        const towers = [
+          [A * .08, .28, .12], [A * .20, .48, .09],
+          [A * .82, .44, .10], [A * .93, .24, .13]
+        ];
+        for (let k = 0; k < towers.length; k++) {
+          const tx = towers[k][0], top = towers[k][1], w0 = towers[k][2];
+          if (y >= top) {
+            const p = (y - top) / (1 - top);
+            const half = w0 * (.52 + .55 * p);
+            if (Math.abs(x - tx) < half) {
+              // Blinking aviation warning beacon on spire
+              if (y < top + .018 && Math.abs(x - tx) < .014) {
+                o.v = Math.sin(t * 3.2 + k) > 0 ? 1 : .2; o.c = 5; o.g = 6; return;
+              }
+              // Tiny glowing amber tower windows
+              const wHash = hash(Math.floor(x * 32) + k * 7, Math.floor(y * 36));
+              if (wHash > .91 && Math.abs(x - tx) < half * .8) { o.t = 1; o.c = 0; return; }
+              o.t = 1; o.c = k % 2 ? 3 : 4; return;
+            }
+          }
+        }
+
+        // Swirling dusty amber smog haze
+        const smog = fbm(x * 2.2 - t * .04, y * 2.8);
+        if (y > .55 && smog > .55) { o.v = Math.max(o.v, sm(.55, .85, smog) * .5); o.c = 2; }
+      }
+    },
+    windmillvalley: {
+      // Rotating Dutch windmills on silhouette hills against a warm golden-rose sunset
+      pal: ['#ffe4a8', '#ff9b66', '#d95b7a', '#3b1c2e', '#1f0e1c', '#6e324a'],
+      ink: '#170a14', inkA: .34,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#1a0d1c'], [.42, '#4a1f36'], [.68, '#a6444c'], [.82, '#e07b53'], [1, '#24101c']]);
+        glow(g, w * .5, h * .76, h * .45, '#ffe4a836');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Two rotating 4-blade windmills on left & right hilltops
+        const mills = [[A * .16, .54, .11, 1], [A * .84, .58, .095, -1]];
+        for (let k = 0; k < mills.length; k++) {
+          const mx = mills[k][0], my = mills[k][1], r = mills[k][2], dir = mills[k][3];
+          // Rotating 4 blades
+          const dx = x - mx, dy = y - my;
+          const dist = Math.hypot(dx, dy);
+          if (dist < r && dist > .012) {
+            const ang = Math.atan2(dy, dx) - t * .65 * dir + k * .8;
+            const blade = Math.abs(Math.sin(ang * 2));
+            if (blade < .12 / Math.max(.03, dist * 4)) {
+              o.t = 1; o.c = 4; return;
+            }
+          }
+          // Mill tower body below hub
+          if (y >= my && y < .86) {
+            const half = .018 + (y - my) * .11;
+            if (Math.abs(dx) < half) {
+              // Warm tiny lit doorway/window
+              if (Math.abs(dx) < .012 && y > my + .10 && y < my + .145) { o.t = 1; o.c = 0; return; }
+              o.t = 1; o.c = 4; return;
+            }
+          }
+        }
+        // Rolling valley hills
+        const h1 = .76 - .08 * Math.sin(x * 2.4 + .5) - .025 * noise(x * 5, 1.1);
+        const h2 = .84 - .06 * Math.sin(x * 3.1 + 2.3);
+        if (y > h2) { o.t = 1; o.c = 4; return; }
+        if (y > h1) { o.t = 1; o.c = 3; return; }
+        // Gliding birds across sunset sky
+        for (let k = 0; k < 5; k++) {
+          const bx = wrap(t * (.045 + k * .008) + hash(k, 5) * A, A + .2) - .1;
+          const by = .24 + hash(k, 9) * .22 + .018 * Math.sin(t * 2.2 + k);
+          if (Math.hypot(x - bx, y - by) < .013) { o.v = .9; o.c = 4; o.g = Math.sin(t * 5 + k) > 0 ? 12 : 13; return; }
+        }
+        // Soft golden sunset clouds
+        const cl = fbm(x * 2.0 - t * .025, y * 4.2);
+        if (y < .58 && cl > .6) { o.v = sm(.6, .88, cl) * .55; o.c = y > .4 ? 0 : 1; }
+      }
+    },
+    snowcabin: {
+      // Cozy winter wooden cabin with warm golden windows, chimney smoke, pines & falling snow
+      pal: ['#ffffff', '#c8dff5', '#ffd27a', '#ff9f43', '#4a3026', '#213847', '#111e2e'],
+      ink: '#09111f', inkA: .34,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#070e1c'], [.62, '#102038'], [1, '#1b3152']]);
+        glow(g, w * .82, h * .76, h * .34, '#ffd27a30');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Gentle falling snowflakes across the whole scene
+        for (let k = 0; k < 22; k++) {
+          const sx = wrap(hash(k, 3) * A + .03 * Math.sin(t * .8 + k * 2) + t * .014, A + .1) - .05;
+          const sy = wrap(hash(k, 7) + t * (.04 + .04 * hash(k, 11)), 1.08) - .04;
+          if (Math.hypot(x - sx, y - sy) < .012) { o.v = .92; o.c = 0; o.g = k % 3 === 0 ? 6 : 1; return; }
+        }
+        // Cozy wooden cabin on right snowy slope
+        const cx = A * .82, baseY = .84;
+        // Pitched snow-covered roof
+        if (y >= .62 && y < .72) {
+          const p = (y - .62) / .10;
+          const half = .012 + p * .115;
+          if (Math.abs(x - cx) < half) {
+            o.t = 1;
+            o.c = Math.abs(x - cx) > half - .022 ? 0 : 4;
+            return;
+          }
+        }
+        // Chimney + rising curling smoke
+        const chimX = cx + .045;
+        if (y >= .58 && y < .68 && Math.abs(x - chimX) < .014) { o.t = 1; o.c = 4; return; }
+        for (let k = 0; k < 7; k++) {
+          const age = (t * .55 + k * .5) % 3.5;
+          const smx = chimX + age * .025 + .018 * Math.sin(t * 1.4 + k);
+          const smy = .57 - age * .085;
+          const smr = .016 + age * .014;
+          const sd = Math.hypot(x - smx, y - smy);
+          if (sd < smr) { o.v = sm(smr, 0, sd) * (1 - age / 3.5) * .65; o.c = 1; return; }
+        }
+        // Cabin walls + warm glowing golden windows
+        if (y >= .72 && y <= baseY && Math.abs(x - cx) < .092) {
+          const win1 = Math.abs(x - (cx - .038)) < .022 && y > .75 && y < .80;
+          const win2 = Math.abs(x - (cx + .038)) < .022 && y > .75 && y < .80;
+          if (win1 || win2) { o.t = 1; o.c = 2; return; }
+          o.t = 1; o.c = 4; return;
+        }
+        // Snow-dusted pine trees on the left
+        const pines = [[A * .08, .52, .085], [A * .17, .58, .072], [A * .94, .56, .075]];
+        for (let k = 0; k < pines.length; k++) {
+          const px = pines[k][0], top = pines[k][1], w0 = pines[k][2];
+          if (y >= top && y < .88) {
+            const p = (y - top) / (.88 - top);
+            const tier = (p * 4) % 1;
+            const half = w0 * (.2 + .8 * p) * (.55 + .45 * tier);
+            if (Math.abs(x - px) < half) {
+              o.t = 1; o.c = tier < .24 ? 0 : 5; return;
+            }
+          }
+        }
+        // Rolling snowy hill at bottom
+        const snowHill = .83 - .035 * Math.sin(x * 2.5);
+        if (y > snowHill) { o.t = 1; o.c = y < snowHill + .025 ? 0 : 1; return; }
+      }
+    },
+    submarine: {
+      // Research submarine gliding through deep sea with glowing searchlight cone, bubbles & kelp
+      pal: ['#ffe070', '#ffaa2b', '#48e5d8', '#156b78', '#0a3d47', '#ffffff', '#082930'],
+      ink: '#041217', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#051c24'], [.55, '#04141c'], [1, '#020b10']]);
+      },
+      f(x, y, t, A, o, i, j) {
+        // Gliding yellow submarine
+        const sx = wrap(t * .075 + .25, A + .7) - .35;
+        const sy = .44 + .04 * Math.sin(t * .7);
+        const dx = x - sx, dy = y - sy;
+        // Forward glowing searchlight cone illuminating plankton
+        if (dx > .09 && dx < .55) {
+          const coneH = .018 + (dx - .09) * .26;
+          if (Math.abs(dy - .005) < coneH) {
+            const fade = sm(.55, .09, dx) * sm(coneH, 0, Math.abs(dy - .005));
+            const spec = noise(x * 16 - t * 2, y * 16);
+            o.v = fade * (.55 + .45 * spec);
+            o.c = spec > .72 ? 5 : 0;
+          }
+        }
+        // Submarine hull + conning tower + porthole + spinning propeller
+        const inHull = Math.hypot(dx / .115, dy / .046) < 1;
+        const inTower = dx > -.03 && dx < .032 && dy < -.03 && dy > -.082;
+        const inPeri = Math.abs(dx - .005) < .007 && dy < -.078 && dy > -.11;
+        const inProp = dx < -.11 && dx > -.135 && Math.abs(dy) < (.028 * Math.abs(Math.sin(t * 14)));
+        if (inHull || inTower || inPeri || inProp) {
+          // Glowing portholes
+          if (Math.hypot(dx - .04, dy) < .015 || Math.hypot(dx - .0, dy) < .015 || Math.hypot(dx + .04, dy) < .015) {
+            o.t = 1; o.c = 2; return;
+          }
+          o.t = 1; o.c = dy < 0 ? 0 : 1; return;
+        }
+        // Trailing propeller bubbles
+        for (let k = 0; k < 10; k++) {
+          const bx = wrap(sx - .14 - hash(k, 5) * .35, A + .2) - .1;
+          const by = wrap(sy - t * (.045 + .03 * hash(k, 7)) - hash(k, 3) * .5, 1.0);
+          if (Math.hypot(x - bx, y - by) < .012) { o.v = .85; o.c = 5; o.g = 15; return; }
+        }
+        // Swaying seabed kelp strands along bottom
+        if (y > .64) {
+          const kx = Math.floor(x * 9);
+          if (hash(kx, 23) > .42) {
+            const sway = .03 * Math.sin(t * 1.5 + kx * 2 + y * 8) * (1 - y);
+            const dist = Math.abs(wrap(x + sway, 1 / 9) - 1 / 18);
+            const top = .66 + .22 * hash(kx, 29);
+            if (y > top && dist < .014) { o.t = 1; o.c = 3; return; }
+          }
+        }
+        if (y > .92) { o.t = 1; o.c = 6; }
+      }
+    },
+    velvetemerald: {
+      pal: ['#d9fae5', '#52d984', '#267846', '#123d23', '#091f12'],
+      ink: '#030805', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#020704'], [.55, '#06120a'], [1, '#0b1f13']]);
+        glow(g, w * .5, h * .5, h * .55, '#52d98412');
+      },
+      f(x, y, t, A, o, i, j) {
+        const w1 = fbm(x * 1.5 + t * .02, y * 1.7 - t * .018);
+        const w2 = fbm(x * 1.5 + 4.8 - t * .015, y * 1.7 + 3.1 + t * .019);
+        const fold = Math.sin((x * 2.2 + y * 2.6 + w1 * 2.3 + w2 * 1.5) * 2.5 - t * .25);
+        const ridge = Math.abs(fold);
+        if (ridge > .79) {
+          const k = sm(.79, .99, ridge);
+          o.v = k * .62;
+          o.c = k > .84 ? 0 : k > .5 ? 1 : 2;
+        } else if (w1 > .63) {
+          o.v = sm(.63, .88, w1) * .28;
+          o.c = 3;
+        }
+      }
+    },
+    crimsonmatrix: {
+      pal: ['#ffd1dc', '#ff3b62', '#c4183d', '#6e0e25', '#360713'],
+      ink: '#0a0305', inkA: .4,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#080204'], [1, '#1a060b']]);
+      },
+      f(x, y, t, A, o, i, j) {
+        const h1 = hash(i, 17);
+        const spd1 = .34 + .52 * h1;
+        const len1 = .16 + .26 * hash(i, 29);
+        const head1 = wrap(hash(i, 41) + t * spd1, 1.35) - .15;
+        const d1 = head1 - y;
+        if (d1 >= 0 && d1 < len1) {
+          const k = 1 - d1 / len1;
+          o.v = .22 + .78 * k * k;
+          o.c = d1 < .024 ? 0 : k > .65 ? 1 : k > .35 ? 2 : 3;
+          o.g = d1 < .024 ? (Math.floor(hash(i, j + Math.floor(t * 14)) * 10) + 2) : -1;
+          return;
+        }
+        const h2 = hash(i + 83, 61);
+        const head2 = wrap(hash(i + 83, 97) + t * (.18 + .25 * h2), 1.35) - .15;
+        const d2 = head2 - y;
+        if (d2 >= 0 && d2 < .22) {
+          o.v = .12 + .38 * (1 - d2 / .22);
+          o.c = 4;
+        }
+      }
+    },
+    solarflare: {
+      // Eclipsed solar corona with fiery swirling prominence arcs & coronal rays
+      pal: ['#ffffff', '#ffe599', '#ff9e33', '#d94116', '#5e1708'],
+      ink: '#0a0503', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#070302'], [.5, '#140804'], [1, '#090402']]);
+        glow(g, w * .5, h * .46, h * .46, '#ff882234');
+      },
+      f(x, y, t, A, o, i, j) {
+        const dx = x - A * .5, dy = y - .46;
+        const r = Math.hypot(dx, dy);
+        // Dark eclipsed moon disc in center
+        if (r < .145) return;
+        const ang = Math.atan2(dy, dx);
+        const ray = fbm(Math.cos(ang) * 2.8 + t * .22, Math.sin(ang) * 2.8 - t * .18);
+        const corona = (.18 + .22 * ray) / Math.max(.04, r - .08);
+        if (r < .168) {
+          o.t = 1; o.c = 0; return;
+        }
+        const flare = Math.sin(ang * 7 + t * .9 + ray * 4) * .5 + .5;
+        const val = corona * (.42 + .58 * flare) * sm(.65, .15, r);
+        if (val > .18) {
+          o.v = sat(val);
+          o.c = val > .85 ? 0 : val > .62 ? 1 : val > .42 ? 2 : val > .26 ? 3 : 4;
+        }
+      }
+    },
+    hexpulse: {
+      // Futuristic hexagonal honeycomb lattice pulsing with traveling cyan/violet energy waves
+      pal: ['#e8fcff', '#38e8ff', '#7b61ff', '#273866', '#131b36'],
+      ink: '#07090f', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#06080f'], [1, '#0d1324']]);
+        glow(g, w * .5, h * .5, h * .55, '#38e8ff14');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Hexagonal grid distance
+        const sc = 8.5;
+        const px = x * sc, py = y * sc;
+        const r = 1.73205;
+        const gx1 = wrap(px, 1) - .5, gy1 = wrap(py, r) - r * .5;
+        const gx2 = wrap(px + .5, 1) - .5, gy2 = wrap(py + r * .5, r) - r * .5;
+        const d1 = Math.hypot(gx1, gy1), d2 = Math.hypot(gx2, gy2);
+        const hx = d1 < d2 ? gx1 : gx2, hy = d1 < d2 ? gy1 : gy2;
+        const hexDist = Math.max(Math.abs(hx), Math.abs(hx) * .5 + Math.abs(hy) * .866025);
+        const edge = sm(.41, .49, hexDist);
+        if (edge > .15) {
+          const wave = .5 + .5 * Math.sin(x * 3.2 - y * 2.1 - t * 1.4);
+          const pulse = Math.pow(wave, 2.2);
+          o.v = (.24 + .76 * pulse) * edge;
+          o.c = pulse > .78 ? 0 : pulse > .48 ? 1 : pulse > .24 ? 2 : 3;
+        }
+      }
+    },
+    ivorysilk: {
+      // Ultra-clean light counterpart to Velvet Black: pure ivory silk contours
+      pal: ['#4a4842', '#827e75', '#b5b1a6', '#dcd8cf', '#6e6a62'],
+      ink: '#fcfbf9', inkA: .34,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#faf9f6'], [.55, '#f4f2ed'], [1, '#ece9e2']]);
+      },
+      f(x, y, t, A, o, i, j) {
+        const w1 = fbm(x * 1.45 + t * .016, y * 1.65 - t * .014);
+        const w2 = fbm(x * 1.45 + 3.9 - t * .012, y * 1.65 + 2.4 + t * .015);
+        const fold = Math.sin((x * 2.0 + y * 2.4 + w1 * 2.2 + w2 * 1.4) * 2.4 - t * .2);
+        const ridge = Math.abs(fold);
+        if (ridge > .83) {
+          const k = sm(.83, .99, ridge);
+          o.v = k * .48;
+          o.c = k > .8 ? 0 : k > .45 ? 1 : 2;
+        } else if (w1 > .68) {
+          o.v = sm(.68, .9, w1) * .22;
+          o.c = 2;
+        }
+      }
+    },
+    willowsunset: {
+      // Weeping willow tree ("Trauerbaum") on a mountain ridge blowing in the wind before a glowing sunset
+      pal: ['#fff0b8', '#ffa84c', '#e05a47', '#6b2848', '#2a1226', '#16091a', '#8c485e'],
+      ink: '#140818', inkA: .34,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#120a24'], [.35, '#3b1838'], [.62, '#a33c42'], [.78, '#eb7f46'], [.88, '#ffbe66'], [1, '#1c0c1c']]);
+        glow(g, w * .24, h * .66, h * .52, '#ffe08a44');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Giant glowing sunset sun resting behind the horizon on the left
+        const sunX = A * .24, sunY = .66;
+        const sd = Math.hypot(x - sunX, y - sunY);
+
+        // Dramatic foreground mountain peak on the right where the weeping willow stands
+        const peakX = A * .83;
+        const mtnFore = .94 - .34 * Math.exp(-Math.pow((x - peakX) / .24, 2)) - .03 * noise(x * 6, 1.4);
+        // Secondary distant sunset mountain ridge across the horizon
+        const mtnFar = .80 - .14 * Math.exp(-Math.pow((x - A * .14) / .28, 2)) - .08 * Math.sin(x * 2.4 + 1.1) - .02 * noise(x * 5, 3.2);
+
+        // Weeping willow tree anchored on top of the right mountain peak
+        const treeX = peakX - .015;
+        const treeBaseY = .625;
+        const crownX = treeX - .01;
+        const crownY = .41;
+
+        // 1. Gnarled leaning trunk rising from mountain crest to crown
+        if (y >= crownY + .02 && y <= treeBaseY + .03) {
+          const p = (treeBaseY - y) / (treeBaseY - crownY);
+          const trunkCenter = treeX - .018 * Math.sin(p * Math.PI * .75) - .01 * p;
+          const trunkHalf = .018 * (1 - p * .45) + .006;
+          if (Math.abs(x - trunkCenter) < trunkHalf) {
+            o.t = 1; o.c = 5; return;
+          }
+        }
+
+        // 2. Arching upper canopy dome of the weeping willow
+        const cdx = (x - crownX) / .135;
+        const cdy = (y - crownY) / .068;
+        if (cdx * cdx + cdy * cdy < 1 && y < crownY + .035) {
+          const edgeGlow = cdx < -.45 && cdy > -.5;
+          o.t = 1;
+          o.c = edgeGlow ? 2 : 5;
+          return;
+        }
+
+        // 3. Long cascading weeping willow branches ("Trauerweide") billowing smoothly in the wind!
+        const windGust = .55 + .45 * Math.sin(t * 1.15);
+        for (let k = 0; k < 15; k++) {
+          const frac = (k / 14) * 2 - 1; // -1..1 across crown width
+          const anchorX = crownX + frac * .135;
+          const anchorY = crownY + .01 + Math.abs(frac) * .025;
+          const len = .19 + .16 * (1 - Math.abs(frac) * .45) + .05 * hash(k, 7);
+          if (y >= anchorY && y <= anchorY + len) {
+            const p = (y - anchorY) / len; // 0 at top, 1 at hanging tip
+            // Wind blows from right to left (towards the sunset!), stronger bend near the hanging tips
+            const sway = -(.075 + .065 * windGust) * Math.pow(p, 1.55)
+              + .022 * Math.sin(t * (1.8 + .4 * hash(k, 3)) - p * 4.2 + k * 1.3) * p;
+            const bx = anchorX + sway;
+            const d = Math.abs(x - bx);
+            if (d < .0095) {
+              // Warm sunset rim-light on windward/outer tips, deep dark silhouette inside
+              const sunlit = (frac < -.25 || p > .68) && d > .003;
+              o.t = p < .55 ? 1 : 0;
+              o.v = .92 - .22 * p;
+              o.c = sunlit ? (p > .78 ? 1 : 2) : 5;
+              o.g = p > .55 ? 17 : -1;
+              return;
+            }
+          }
+        }
+
+        // 4. Detached leaves blown off the willow streaming across the glowing sunset sky
+        for (let k = 0; k < 14; k++) {
+          const life = wrap(t * (.18 + .1 * hash(k, 11)) + hash(k, 13), 1);
+          const lx = crownX - .06 - life * (A * .72);
+          const ly = crownY + .04 + life * .24 + .035 * Math.sin(t * 2.2 + k * 2.7 + life * 8);
+          if (Math.hypot(x - lx, y - ly) < .012) {
+            o.v = (1 - life * .5) * .95;
+            o.c = lx < A * .45 ? 0 : 2;
+            o.g = (k + Math.floor(t * 3)) % 2 ? 20 : 21;
+            return;
+          }
+        }
+
+        // 5. Mountain silhouettes (foreground peak + distant ridge)
+        if (y > mtnFore) {
+          const rim = sm(.02, 0, y - mtnFore);
+          o.t = 1;
+          o.c = (rim > .55 && x < peakX) ? 3 : 5;
+          return;
+        }
+        if (y > mtnFar) {
+          o.t = 1;
+          o.c = 4;
+          return;
+        }
+
+        // 6. Setting sun disc & warm sunset clouds
+        if (sd < .135) {
+          o.t = 1;
+          o.c = y < sunY - .03 ? 0 : 1;
+          return;
+        }
+        if (sd < .28) {
+          o.v = sm(.28, .135, sd) * .65;
+          o.c = 1;
+        }
+        const cl = fbm(x * 1.9 + t * .025, y * 4.2);
+        if (y < .58 && cl > .58) {
+          o.v = Math.max(o.v, sm(.58, .86, cl) * .58);
+          o.c = y > .4 ? 1 : y > .24 ? 2 : 6;
+        }
+      }
+    },
+    solarsystem: {
+      // Blazing Sun on the left + all 8 planets orbiting along glowing orbital arcs (with green continents on Earth!)
+      pal: ['#fff5b8', '#ffaa33', '#b8b0a8', '#f2c478', '#3da6ff', '#e05c3a', '#e8c488', '#7ce8f2', '#3d6eff', '#4cc964'],
+      ink: '#03050d', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#02040a'], [.5, '#050918'], [1, '#030612']]);
+        glow(g, w * -.04, h * .5, h * .65, '#ffaa3348');
+      },
+      f(x, y, t, A, o, i, j) {
+        const sunX = -A * .06, sunY = .5;
+        const sunD = Math.hypot(x - sunX, y - sunY);
+        // Blazing Sun disc & solar corona on left edge
+        if (sunD < .22) { o.t = 1; o.c = sunD < .17 ? 0 : 1; return; }
+        if (sunD < .32) { o.v = sm(.32, .22, sunD) * .72; o.c = 1; }
+
+        // All 8 planets in order from left to right: [orbitR, radius, colorIdx, speed, hasRing]
+        const planets = [
+          [A * .20, .016, 2, .65, 0], // Mercury
+          [A * .28, .024, 3, .48, 0], // Venus
+          [A * .38, .029, 4, .38, 0], // Earth
+          [A * .47, .022, 5, .31, 0], // Mars
+          [A * .60, .054, 3, .20, 0], // Jupiter
+          [A * .75, .042, 6, .15, 1], // Saturn (with ring!)
+          [A * .87, .030, 7, .11, 0], // Uranus
+          [A * .96, .029, 8, .08, 0]  // Neptune
+        ];
+        for (let k = 0; k < planets.length; k++) {
+          const R = planets[k][0], pr = planets[k][1], col = planets[k][2], spd = planets[k][3], ring = planets[k][4];
+          const ang = .26 * Math.sin(t * spd + k * 1.35);
+          const px = sunX + Math.cos(ang) * R;
+          const py = sunY + Math.sin(ang) * R * .85;
+          const dx = x - px, dy = y - py;
+          const pd = Math.hypot(dx, dy);
+          // Saturn's tilted ring
+          if (ring) {
+            const rx = dx * .94 + dy * .34, ry = -dx * .34 + dy * .94;
+            const rd = Math.hypot(rx / (pr * 2.15), ry / (pr * .55));
+            if (rd > .62 && rd < 1.0 && (ry > 0 || pd > pr)) {
+              o.t = 1; o.c = 0; return;
+            }
+          }
+          if (pd < pr) {
+            const lit = dx < pr * .35;
+            o.t = 1;
+            if (k === 2) {
+              // Green rotating continents on Earth so it's immediately recognizable!
+              const land = noise((dx / pr) * 2.8 - t * .55 + 3.1, (dy / pr) * 2.8 + 1.4);
+              o.c = land > .48 ? 9 : 4;
+            } else {
+              o.c = col;
+            }
+            if (!lit && pr > .025) o.v = .6;
+            return;
+          }
+          // Faint orbital arc line
+          if (Math.abs(sunD - R) < .0045) {
+            o.v = Math.max(o.v, .28);
+            o.c = 2;
+            o.g = 1;
+          }
+        }
+        // Starfield
+        const st = hash(i * 19 + 7, j * 29 + 3);
+        if (st > .975 && o.v < .12) {
+          o.v = .35 + .55 * (.5 + .5 * Math.sin(t * 2 + st * 90));
+          o.c = 0; o.g = 1;
+        }
+      }
+    },
+    mercury: {
+      // Cratered silver-gray planet lit by a fierce nearby solar glow
+      pal: ['#f0ebe4', '#bfb7ad', '#857d75', '#474340', '#1f1d1e', '#ffd999'],
+      ink: '#070709', inkA: .34,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#050508'], [.5, '#0b0a0e'], [1, '#060609']]);
+        glow(g, w * .08, h * .35, h * .52, '#ffd99924');
+      },
+      f(x, y, t, A, o, i, j) {
+        const cx = A * .80, cy = .50, R = .29;
+        const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy);
+        if (d < R) {
+          const nz = Math.sqrt(Math.max(0, 1 - (dx * dx + dy * dy) / (R * R)));
+          const lx = -.65, ly = -.25, lz = .71;
+          const ndl = sat((dx / R) * lx + (dy / R) * ly + nz * lz);
+          // Rotating cratered surface
+          const lon = Math.atan2(dx, nz * R) + t * .08;
+          const lat = dy / R;
+          const cr = fbm(lon * 3.8, lat * 5.2);
+          const pit = noise(lon * 9.5, lat * 12) > .76 ? -.22 : 0;
+          const shade = sat(ndl * (.82 + .35 * cr + pit));
+          o.t = 1;
+          o.c = shade > .78 ? 0 : shade > .56 ? 1 : shade > .34 ? 2 : shade > .15 ? 3 : 4;
+          return;
+        }
+        const st = hash(i * 23 + 3, j * 31 + 5);
+        if (st > .97) { o.v = .35 + .55 * (.5 + .5 * Math.sin(t * 1.8 + st * 80)); o.c = st > .99 ? 5 : 0; o.g = 1; }
+      }
+    },
+    venus: {
+      // Dense golden-amber swirling sulfuric cloud atmosphere
+      pal: ['#fff3cf', '#f5cb78', '#d99643', '#9c5b22', '#4d270c', '#ffe299'],
+      ink: '#120a04', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#0f0904'], [.5, '#1d1208'], [1, '#120a04']]);
+        glow(g, w * .80, h * .50, h * .52, '#f5cb7828');
+      },
+      f(x, y, t, A, o, i, j) {
+        const cx = A * .80, cy = .50, R = .31;
+        const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy);
+        if (d < R) {
+          const nz = Math.sqrt(Math.max(0, 1 - (dx * dx + dy * dy) / (R * R)));
+          const ndl = sat((dx / R) * -.55 + (dy / R) * -.22 + nz * .8);
+          const lon = Math.atan2(dx, nz * R) - t * .14;
+          const lat = dy / R;
+          const swirl = fbm(lon * 2.4 + Math.sin(lat * 4) * .6, lat * 4.5);
+          const bands = .5 + .5 * Math.sin(lat * 11 + swirl * 4.5);
+          const shade = sat(ndl * (.65 + .45 * bands));
+          o.t = 1;
+          o.c = shade > .80 ? 0 : shade > .58 ? 1 : shade > .36 ? 2 : shade > .16 ? 3 : 4;
+          return;
+        }
+        if (d < R + .06) { o.v = sm(R + .06, R, d) * .72; o.c = 5; return; }
+        const st = hash(i * 19 + 5, j * 29 + 7);
+        if (st > .975) { o.v = .4; o.c = 0; o.g = 1; }
+      }
+    },
+    earth: {
+      // Rotating blue & green Earth with swirling clouds, cyan atmosphere & orbiting Moon
+      pal: ['#ffffff', '#68d8ff', '#2274d9', '#103c8c', '#4ca656', '#2e7038', '#c8ced6'],
+      ink: '#040a18', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#020612'], [.5, '#061229'], [1, '#030816']]);
+        glow(g, w * .80, h * .50, h * .52, '#4dc4ff2a');
+      },
+      f(x, y, t, A, o, i, j) {
+        const cx = A * .80, cy = .50, R = .31;
+        // Little orbiting Moon circling Earth
+        const ma = t * .45;
+        const mx = cx + Math.cos(ma) * .46, my = cy + Math.sin(ma) * .16;
+        const moonFront = Math.sin(ma) > 0;
+        const md = Math.hypot(x - mx, y - my);
+        if (moonFront && md < .048) { o.t = 1; o.c = (x - mx) < .015 ? 0 : 6; return; }
+
+        const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy);
+        if (d < R) {
+          const nz = Math.sqrt(Math.max(0, 1 - (dx * dx + dy * dy) / (R * R)));
+          const ndl = sat((dx / R) * -.55 + (dy / R) * -.2 + nz * .81);
+          const lon = Math.atan2(dx, nz * R) - t * .12;
+          const lat = dy / R;
+          const land = fbm(lon * 2.2 + 3.1, lat * 3.0 + 1.4);
+          const cloud = fbm(lon * 3.4 - t * .05, lat * 4.2 + 7.2);
+          o.t = 1;
+          if (ndl < .14) { o.c = 3; return; }
+          if (cloud > .66) { o.c = 0; return; }
+          if (Math.abs(lat) > .84) { o.c = 0; return; } // polar ice caps
+          if (land > .54) { o.c = ndl > .45 ? 4 : 5; return; }
+          o.c = ndl > .52 ? 2 : 3;
+          return;
+        }
+        if (!moonFront && md < .048) { o.t = 1; o.c = (x - mx) < .015 ? 0 : 6; return; }
+        if (d < R + .055) { o.v = sm(R + .055, R, d) * .85; o.c = 1; return; }
+        const st = hash(i * 17 + 9, j * 31 + 1);
+        if (st > .972) { o.v = .35 + .55 * (.5 + .5 * Math.sin(t * 2 + st * 85)); o.c = 0; o.g = 1; }
+      }
+    },
+    mars: {
+      // Rust-red desert planet with dark canyons, polar ice cap & orbiting moons
+      pal: ['#ffe4d6', '#e86842', '#b83f24', '#6e2114', '#2e0d08', '#ffffff'],
+      ink: '#120604', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#0f0504'], [.5, '#1e0b08'], [1, '#120604']]);
+        glow(g, w * .80, h * .50, h * .48, '#e8684226');
+      },
+      f(x, y, t, A, o, i, j) {
+        const cx = A * .80, cy = .50, R = .29;
+        const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy);
+        if (d < R) {
+          const nz = Math.sqrt(Math.max(0, 1 - (dx * dx + dy * dy) / (R * R)));
+          const ndl = sat((dx / R) * -.58 + (dy / R) * -.22 + nz * .78);
+          const lon = Math.atan2(dx, nz * R) - t * .11;
+          const lat = dy / R;
+          if (lat < -.80 && ndl > .2) { o.t = 1; o.c = 5; return; } // North polar ice cap
+          const terrain = fbm(lon * 2.8 + 1.5, lat * 3.6);
+          const shade = sat(ndl * (.62 + .55 * terrain));
+          o.t = 1;
+          o.c = shade > .82 ? 0 : shade > .55 ? 1 : shade > .34 ? 2 : shade > .16 ? 3 : 4;
+          return;
+        }
+        if (d < R + .045) { o.v = sm(R + .045, R, d) * .6; o.c = 1; return; }
+        // Tiny orbiting Phobos
+        const px = cx + Math.cos(t * .7) * .42, py = cy + Math.sin(t * .7) * .12;
+        if (Math.hypot(x - px, y - py) < .018) { o.t = 1; o.c = 0; return; }
+        const st = hash(i * 23 + 11, j * 19 + 3);
+        if (st > .973) { o.v = .38 + .52 * (.5 + .5 * Math.sin(t * 2 + st * 90)); o.c = 5; o.g = 1; }
+      }
+    },
+    jupiter: {
+      // Giant banded gas planet with the rotating Great Red Spot & Galilean moons
+      pal: ['#fff2dc', '#e3b888', '#c77a4a', '#d94832', '#7a442c', '#331c12'],
+      ink: '#110a06', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#0d0805'], [.5, '#1a100a'], [1, '#0f0906']]);
+        glow(g, w * .80, h * .50, h * .56, '#e3b88824');
+      },
+      f(x, y, t, A, o, i, j) {
+        const cx = A * .80, cy = .50, R = .34;
+        const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy);
+        if (d < R) {
+          const nz = Math.sqrt(Math.max(0, 1 - (dx * dx + dy * dy) / (R * R)));
+          const ndl = sat((dx / R) * -.5 + (dy / R) * -.18 + nz * .84);
+          const lon = Math.atan2(dx, nz * R) - t * .18;
+          const lat = dy / R;
+          // Great Red Spot rotating across southern belt
+          const spotLon = wrap(lon + Math.PI, Math.PI * 2) - Math.PI;
+          const spotD = Math.hypot(spotLon / .32, (lat - .24) / .14);
+          if (spotD < 1 && ndl > .18) { o.t = 1; o.c = spotD < .55 ? 3 : 2; return; }
+          // Turbulent cloud bands
+          const turb = fbm(lon * 3.0, lat * 8.0) * .18;
+          const band = Math.sin((lat + turb) * 20);
+          o.t = 1;
+          if (ndl < .16) { o.c = 5; return; }
+          o.c = band > .52 ? 0 : band > .05 ? 1 : band > -.45 ? 2 : 4;
+          return;
+        }
+        // Two tiny Galilean moons
+        for (let k = 0; k < 2; k++) {
+          const mx = cx + Math.cos(t * (.4 + k * .25) + k * 2.5) * (.44 + k * .08);
+          const my = cy + Math.sin(t * (.4 + k * .25) + k * 2.5) * .09;
+          if (Math.hypot(x - mx, y - my) < .016) { o.t = 1; o.c = 0; return; }
+        }
+        const st = hash(i * 19 + 1, j * 31 + 7);
+        if (st > .974) { o.v = .4; o.c = 0; o.g = 1; }
+      }
+    },
+    saturnplanet: {
+      // Warm golden Saturn with iconic tilted multi-band rings passing in front & behind
+      pal: ['#fff7dc', '#ebd294', '#c4a262', '#8c6d3e', '#40311c', '#d9c89e'],
+      ink: '#0c0a06', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#090805'], [.5, '#17130b'], [1, '#0c0a06']]);
+        glow(g, w * .76, h * .50, h * .52, '#ebd29422');
+      },
+      f(x, y, t, A, o, i, j) {
+        const cx = A * .76, cy = .50, R = .21;
+        const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy);
+        // Tilted ring plane coordinates
+        const tilt = -.34 + .03 * Math.sin(t * .4);
+        const ct = Math.cos(tilt), st0 = Math.sin(tilt);
+        const rx = dx * ct - dy * st0;
+        const ry = (dx * st0 + dy * ct) * 3.1;
+        const rd = Math.hypot(rx, ry);
+        const inRing = rd > R * 1.32 && rd < R * 2.38 && Math.abs(rd - R * 1.92) > .016; // Cassini division!
+        const frontHalf = (dx * st0 + dy * ct) > 0;
+
+        if (inRing && frontHalf) {
+          o.t = 1;
+          o.c = rd > R * 1.95 ? 5 : rd > R * 1.55 ? 0 : 2;
+          return;
+        }
+        if (d < R) {
+          const nz = Math.sqrt(Math.max(0, 1 - (dx * dx + dy * dy) / (R * R)));
+          const ndl = sat((dx / R) * -.5 + (dy / R) * -.2 + nz * .84);
+          const band = Math.sin((dy / R) * 16 + t * .2);
+          o.t = 1;
+          if (ndl < .16) { o.c = 4; return; }
+          o.c = band > .4 ? 0 : band > -.2 ? 1 : 2;
+          return;
+        }
+        if (inRing && !frontHalf) {
+          o.t = 1;
+          o.c = rd > R * 1.95 ? 2 : 3;
+          return;
+        }
+        const st = hash(i * 17 + 7, j * 29 + 5);
+        if (st > .972) { o.v = .38 + .52 * (.5 + .5 * Math.sin(t * 1.8 + st * 90)); o.c = 0; o.g = 1; }
+      }
+    },
+    uranus: {
+      // Pale icy-cyan ice giant with its signature vertical/steeply tilted ring
+      pal: ['#e6fdff', '#9bf0f7', '#5ec8d9', '#2b7c91', '#103542', '#ffffff'],
+      ink: '#040e12', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#030a0e'], [.5, '#081b24'], [1, '#040e14']]);
+        glow(g, w * .80, h * .50, h * .5, '#7ce8f228');
+      },
+      f(x, y, t, A, o, i, j) {
+        const cx = A * .80, cy = .50, R = .23;
+        const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy);
+        // Steeply tilted near-vertical ring (Uranus's 98-degree axial tilt!)
+        const tilt = 1.32 + .03 * Math.sin(t * .4);
+        const ct = Math.cos(tilt), st0 = Math.sin(tilt);
+        const rx = dx * ct - dy * st0;
+        const ry = (dx * st0 + dy * ct) * 3.4;
+        const rd = Math.hypot(rx, ry);
+        const inRing = rd > R * 1.38 && rd < R * 1.92;
+        const frontHalf = (dx * st0 + dy * ct) > 0;
+
+        if (inRing && frontHalf) { o.v = .78; o.c = 5; o.g = 2; return; }
+        if (d < R) {
+          const nz = Math.sqrt(Math.max(0, 1 - (dx * dx + dy * dy) / (R * R)));
+          const ndl = sat((dx / R) * -.5 + (dy / R) * -.22 + nz * .83);
+          const haze = .5 + .5 * Math.sin((dx / R) * 10 + t * .25);
+          const shade = sat(ndl * (.8 + .22 * haze));
+          o.t = 1;
+          o.c = shade > .80 ? 0 : shade > .55 ? 1 : shade > .32 ? 2 : shade > .15 ? 3 : 4;
+          return;
+        }
+        if (inRing && !frontHalf) { o.v = .42; o.c = 1; o.g = 1; return; }
+        if (d < R + .05) { o.v = sm(R + .05, R, d) * .7; o.c = 1; return; }
+        const st = hash(i * 23 + 3, j * 29 + 11);
+        if (st > .973) { o.v = .42; o.c = 5; o.g = 1; }
+      }
+    },
+    neptune: {
+      // Deep electric royal-blue ice giant with high-speed white methane storm streaks
+      pal: ['#ffffff', '#75a8ff', '#3268f0', '#183ba6', '#0a1852', '#45e0ff'],
+      ink: '#030617', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#020412'], [.5, '#071138'], [1, '#03071a']]);
+        glow(g, w * .80, h * .50, h * .52, '#3268f034');
+      },
+      f(x, y, t, A, o, i, j) {
+        const cx = A * .80, cy = .50, R = .29;
+        const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy);
+        if (d < R) {
+          const nz = Math.sqrt(Math.max(0, 1 - (dx * dx + dy * dy) / (R * R)));
+          const ndl = sat((dx / R) * -.52 + (dy / R) * -.2 + nz * .83);
+          const lon = Math.atan2(dx, nz * R) - t * .24;
+          const lat = dy / R;
+          // High-speed supersonic white methane cirrus streaks
+          const streak = fbm(lon * 2.2, lat * 12.0);
+          if (streak > .74 && ndl > .22) { o.t = 1; o.c = 0; return; }
+          const storm = Math.hypot((wrap(lon + 1, Math.PI * 2) - Math.PI) / .28, (lat + .16) / .13);
+          if (storm < 1 && ndl > .18) { o.t = 1; o.c = 4; return; }
+          const band = .5 + .5 * Math.sin(lat * 14 + streak * 3);
+          const shade = sat(ndl * (.72 + .35 * band));
+          o.t = 1;
+          o.c = shade > .78 ? 1 : shade > .48 ? 2 : shade > .22 ? 3 : 4;
+          return;
+        }
+        if (d < R + .06) { o.v = sm(R + .06, R, d) * .82; o.c = 5; return; }
+        const st = hash(i * 19 + 9, j * 23 + 3);
+        if (st > .972) { o.v = .38 + .52 * (.5 + .5 * Math.sin(t * 2.1 + st * 95)); o.c = 0; o.g = 1; }
+      }
+    },
+    antigravitylogo: {
+      // Iconic curved Antigravity "A" arch with pulsing energy ripples & levitating particles
+      pal: ['#ffffff', '#5cebd0', '#38bdf8', '#818cf8', '#1d3659', '#0f1d38'],
+      ink: '#05080f', inkA: .32,
+      bg(g, w, h) {
+        grad(g, w, h, [[0, '#04070e'], [.5, '#091324'], [1, '#050914']]);
+        glow(g, w * .82, h * .50, h * .46, '#5cebd02a');
+        glow(g, w * .18, h * .50, h * .46, '#818cf822');
+      },
+      f(x, y, t, A, o, i, j) {
+        // Two mirrored glowing Antigravity "A" arches flanking left & right (staying crisp outside chat!)
+        const anchors = [A * .17, A * .83];
+        for (let k = 0; k < anchors.length; k++) {
+          const cx = anchors[k], cy = .50 + .022 * Math.sin(t * 1.4 + k * Math.PI);
+          const dx = x - cx, dy = y - cy;
+          // Smooth Antigravity parabolic arch curve (thick legs tapering to rounded peak, hollow underside arch)
+          const hNorm = (dy + .19) / .38; // 0 at peak, 1 at bottom feet
+          if (hNorm >= 0 && hNorm <= 1) {
+            const outerW = .155 * Math.pow(hNorm, .68) + .024;
+            const innerW = hNorm > .26 ? .102 * Math.pow((hNorm - .26) / .74, .72) : -1;
+            const adx = Math.abs(dx);
+            if (adx < outerW && adx > innerW) {
+              const pulse = .5 + .5 * Math.sin(t * 2.6 - hNorm * 5 + k * 2);
+              o.t = 1;
+              o.c = pulse > .78 ? 0 : pulse > .42 ? 1 : 2;
+              return;
+            }
+          }
+          // Radiating anti-gravity energy rings around each logo
+          const dist = Math.hypot(dx, dy);
+          if (dist > .16 && dist < .36) {
+            const ring = Math.sin(dist * 42 - t * 3.4 + k);
+            if (ring > .72) {
+              o.v = sm(.72, 1, ring) * sm(.36, .16, dist) * .78;
+              o.c = ring > .9 ? 1 : 3;
+            }
+          }
+        }
+        // Levitating upward-drifting anti-gravity particles across the field
+        for (let k = 0; k < 22; k++) {
+          const px = wrap(hash(k, 3) * A + .03 * Math.sin(t * 1.2 + k * 2), A);
+          const py = 1.04 - wrap(hash(k, 7) + t * (.08 + .09 * hash(k, 11)), 1.08);
+          const pd = Math.hypot(x - px, y - py);
+          if (pd < .014) {
+            o.v = .92 * sm(0, .18, py) * sm(1, .82, py);
+            o.c = k % 3 === 0 ? 0 : k % 3 === 1 ? 1 : 2;
+            o.g = k % 2 ? 13 : 6;
+            return;
+          }
+        }
+      }
+    }
   };
 
   const cache = new WeakMap(), atlases = new Map(), MAX_ATLASES = 32, o = { v: 0, c: 0, t: 0, g: -1, cw: 0, ch: 0, e: 0, p: 0 }, ALPHA = [.45, .65, .85, 1], DIM = [.22, .5, .66, 1], TG = [2, 2, 7, 7, 9, 10, 1, 8];
   function atlasFor(id, sc, theme, aw, ah, glyphs = 'ascii') {
-    const ch = GLYPHS[glyphs] || CH, key = id + '|' + glyphs + '|' + aw + '|' + ah;
+    const ch = GLYPHS[glyphs] || CH, key = id + '|' + glyphs + '|' + aw + '|' + ah + (id === 'custom' ? '|' + customGen : '');
     let a = atlases.get(key);
     if (a) { atlases.delete(key); atlases.set(key, a); return a; }
     if (atlases.size >= MAX_ATLASES) atlases.delete(atlases.keys().next().value);
@@ -1112,58 +3635,105 @@ const drawAsciiScene = (() => {
   // calm: optional {l, r} in CSS px, the live conversation column; without it the centre third is kept calm.
   // fx: optional {energy, pulse} in 0..1. energy brightens the character field while agents run; pulse drives a
   // ripple that spreads out from the composer when an agent finishes.
-  return function draw(ctx, width, height, theme, seconds, strength = 1, calm, fx) {
+  const draw = function draw(ctx, width, height, theme, seconds, strength = 1, calm, fx) {
     if (!(width > 0 && height > 0)) return;
     const glyphs = fx?.glyphs && GLYPHS[fx.glyphs] ? fx.glyphs : 'ascii';
     const sc = SCENES[theme.id] || SCENES.clouds, k = ctx.getTransform().a || 1, base = height > 220 ? (SCALES[fx?.scale] || 14) : Math.max(3.5, height / 24);
     const ah = Math.max(3, Math.round(base * k)), aw = Math.max(2, Math.round(base * .66 * k)), cw = aw / k, ch = ah / k;
     const cols = Math.ceil(width / cw), rows = Math.ceil(height / ch), n = cols * rows, A = width / height, half = A / 2, gap = aw >= 6 ? 1 : 0;
     let st = cache.get(ctx); if (!st) { st = {}; cache.set(ctx, st); }
-    const key = width + '|' + height + '|' + theme.id + '|' + k + '|' + glyphs + '|' + base;
+    const key = width + '|' + height + '|' + theme.id + '|' + k + '|' + glyphs + '|' + base + (theme.id === 'custom' ? '|' + customGen : '');
     if (st.key !== key) {
-      st.key = key; st.frameKey = ''; st.bg = background(width, height, theme, sc, k, cw, ch); st.K = new Int32Array(n).fill(-1); st.V = new Float32Array(n); st.C = new Uint8Array(n); st.T = new Uint8Array(n); st.G = new Int8Array(n);
-      st.layer = st.layer || document.createElement('canvas'); st.layer.width = cols * aw; st.layer.height = rows * ah; st.lg = st.layer.getContext('2d'); st.atlas = atlasFor(theme.id, sc, theme, aw, ah, glyphs);
+      st.key = key; st.frameKey = ''; st.calmKey = ''; st.topHKey = -1;
+      st.bg = background(width, height, theme, sc, k, cw, ch);
+      st.K = new Int32Array(n).fill(-1); st.V = new Float32Array(n); st.C = new Uint8Array(n); st.T = new Uint8Array(n); st.G = new Int8Array(n); st.CLS = new Int8Array(n);
+      st.X = new Float64Array(cols); for (let i = 0; i < cols; i++) st.X[i] = (i + .5) * cw / height;
+      st.Y = new Float64Array(rows); for (let j = 0; j < rows; j++) st.Y[j] = (j + .5) * ch / height;
+      st.EX = new Float64Array(cols); st.EY = new Float64Array(rows);
+      st.hSketch = new Float64Array(n); st.hTop = new Float64Array(n); st.hDither = new Float64Array(n);
+      st.hTileG = new Uint8Array(n); st.hBaseTG = new Uint8Array(n); st.shade = new Uint8Array(n);
+      for (let j = 0, p = 0; j < rows; j++) {
+        for (let i = 0; i < cols; i++, p++) {
+          st.hSketch[p] = hash(i * 7 + 3, j * 11 + 5);
+          st.hTop[p] = hash(i, j * 3);
+          st.hDither[p] = hash(i * 3 + 1, j * 5 + 2);
+          const hij = hash(i, j);
+          st.hTileG[p] = hij > .45 ? 2 : 1;
+          st.hBaseTG[p] = TG[Math.floor(hij * TG.length)];
+          st.shade[p] = ((p * 2654435761) >>> 0) % 3 === 0 ? 1 : 0;
+        }
+      }
+      st.layer = st.layer || document.createElement('canvas'); st.layer.width = cols * aw; st.layer.height = rows * ah;
+      st.lg = st.layer.getContext('2d'); st.lg.imageSmoothingEnabled = false;
+      st.atlas = atlasFor(theme.id, sc, theme, aw, ah, glyphs);
     }
-    const frameKey = seconds + '|' + (calm ? calm.l + ',' + calm.r + ',' + (calm.t ?? '') : '') + '|' + (fx?.energy || 0) + '|' + (fx?.pulse || 0);
+    const __noMask = typeof window !== 'undefined' && (window.__agyBgMask === 'off' || (window.__agyBgMask === 'chat' && !!window.__agyIsEmptyChat));
+    const frameKey = seconds + '|' + (calm ? calm.l + ',' + calm.r + ',' + (calm.t ?? '') : '') + '|' + (fx?.energy || 0) + '|' + (fx?.pulse || 0) + '|' + (__noMask ? 1 : 0);
     if (st.frameKey !== frameKey) {
       st.frameKey = frameKey;
       const K = st.K, lg = st.lg, atlas = st.atlas, pal = sc.pal, inkRow = pal.length, phase = Math.floor(seconds * 2.2);
       o.cw = cw / height; o.ch = ch / height; o.e = fx?.energy || 0; o.p = fx?.pulse || 0; sc.pre?.(seconds, A, o);
       const cl = calm ? calm.l / height : -1, cr = calm ? calm.r / height : -1;
       const topH = calm?.t != null ? (calm.t / height) : (height > 220 ? 38 / height : 0);
+      const calmKey = (__noMask ? '1' : '0') + '|' + cl + '|' + cr;
+      const XS = st.X, YS = st.Y, EX = st.EX, EY = st.EY;
+      if (st.calmKey !== calmKey) {
+        st.calmKey = calmKey;
+        if (__noMask) EX.fill(1);
+        else if (cl < 0) { for (let i = 0; i < cols; i++) EX[i] = sm(A * .17, A * .33, Math.abs(XS[i] - half)); }
+        else { for (let i = 0; i < cols; i++) EX[i] = sm(-.01, .1, Math.max(cl - XS[i], XS[i] - cr)); }
+      }
+      if (st.topHKey !== topH) {
+        st.topHKey = topH;
+        if (topH > 0) { for (let j = 0; j < rows; j++) EY[j] = sm(0, .035, YS[j] - topH); }
+        else EY.fill(1);
+      }
       const glowUp = 1 + .35 * (fx?.energy || 0), fp = fx?.pulse || 0, rx = cl >= 0 && cr > cl ? (cl + cr) / 2 : half, ry = .92;
       const rr = (1 - fp * fp) * Math.hypot(Math.max(rx, A - rx), ry) * 1.05, band = .07, amp = .45 + .75 * fp;
       const V = st.V, C = st.C, T = st.T, G = st.G;
       // Pass 1: ask the scene for every cell, so pass 2 can compare neighbours.
-      for (let j = 0, p = 0; j < rows; j++) {
-        const y = (j + .5) * ch / height;
-        for (let i = 0; i < cols; i++, p++) {
-          const x = (i + .5) * cw / height;
-          o.v = 0; o.c = 0; o.t = 0; o.g = -1; sc.f(x, y, seconds, A, o, i, j);
-          // Finish ripple: a bright ring with a fainter echo behind it, drawn over everything except solid subjects.
-          if (fp > 0 && !o.t) {
-            const d = Math.hypot(x - rx, y - ry), q = Math.max(1 - Math.abs(d - rr) / band, .55 * (1 - Math.abs(d - rr * .72) / band));
-            if (q > 0) { const rv = q * amp; if (rv > o.v) { if (o.v < .06) o.c = 0; o.v = rv; o.g = -1; } }
+      if (fp > 0) {
+        for (let j = 0, p = 0; j < rows; j++) {
+          const y = YS[j];
+          for (let i = 0; i < cols; i++, p++) {
+            const x = XS[i];
+            o.v = 0; o.c = 0; o.t = 0; o.g = -1; sc.f(x, y, seconds, A, o, i, j);
+            if (!o.t) {
+              const d = Math.hypot(x - rx, y - ry), q = Math.max(1 - Math.abs(d - rr) / band, .55 * (1 - Math.abs(d - rr * .72) / band));
+              if (q > 0) { const rv = q * amp; if (rv > o.v) { if (o.v < .06) o.c = 0; o.v = rv; o.g = -1; } }
+            }
+            V[p] = o.v; C[p] = o.c; T[p] = o.t ? 1 : 0; G[p] = o.g;
           }
-          V[p] = o.v; C[p] = o.c; T[p] = o.t ? 1 : 0; G[p] = o.g;
+        }
+      } else {
+        for (let j = 0, p = 0; j < rows; j++) {
+          const y = YS[j];
+          for (let i = 0; i < cols; i++, p++) {
+            o.v = 0; o.c = 0; o.t = 0; o.g = -1; sc.f(XS[i], y, seconds, A, o, i, j);
+            V[p] = o.v; C[p] = o.c; T[p] = o.t ? 1 : 0; G[p] = o.g;
+          }
         }
       }
-      // What a cell shows, for outline purposes: a solid colour, a bright glyph colour, or nothing.
-      const cls = q => T[q] ? C[q] : V[q] * glowUp > .3 ? 32 + C[q] : -1;
+      // Precompute cell classification once for outline comparisons when the chat sketch mask is active.
+      const CLS = st.CLS;
+      if (!__noMask) {
+        const thresh = .3 / glowUp;
+        for (let p = 0; p < n; p++) CLS[p] = T[p] ? C[p] : V[p] > thresh ? 32 + C[p] : -1;
+      }
+      const hSketch = st.hSketch, hTop = st.hTop, hDither = st.hDither, hTileG = st.hTileG, hBaseTG = st.hBaseTG, shadeArr = st.shade;
+      const inkA = sc.inkA || .5, phase31 = phase * 31, inkY = inkRow * ah, tileW = aw - gap, tileH = ah - gap;
+      let lastAlpha = -1, lastFill = '';
       // Pass 2: outside the chat column draw normally; behind it the scene becomes a line sketch of the same shapes.
       for (let j = 0, p = 0; j < rows; j++) {
-        const y = (j + .5) * ch / height;
-        const ey = topH > 0 ? sm(0, .035, y - topH) : 1;
+        const ey = EY[j], Y = j * ah;
         for (let i = 0; i < cols; i++, p++) {
-          const x = (i + .5) * cw / height;
-          const ex = cl < 0 ? sm(A * .17, A * .33, Math.abs(x - half)) : sm(-.01, .1, Math.max(cl - x, x - cr));
-          // Dithered handover, so the picture breaks up into the sketch rather than ending at a line.
-          const sketch = ex < 1 && hash(i * 7 + 3, j * 11 + 5) >= ex;
+          const ex = EX[i];
+          const sketch = ex < 1 && hSketch[p] >= ex;
           let tile = T[p], c = C[p], g = 0, b = 3, dl = 3;
           if (sketch) {
-            tile = 0; const me = cls(p);
+            tile = 0; const me = CLS[p];
             if (me >= 0) {
-              const up = j > 0 && cls(p - cols) !== me, dn = j < rows - 1 && cls(p + cols) !== me, lf = i > 0 && cls(p - 1) !== me, rt = i < cols - 1 && cls(p + 1) !== me;
+              const up = j > 0 && CLS[p - cols] !== me, dn = j < rows - 1 && CLS[p + cols] !== me, lf = i > 0 && CLS[p - 1] !== me, rt = i < cols - 1 && CLS[p + 1] !== me;
               c = me & 31;
               const sides = up + dn + lf + rt;
               // Cells exposed on three or four sides are specks too small to outline: keep them as a dot.
@@ -1172,24 +3742,51 @@ const drawAsciiScene = (() => {
               // Insides of solid shapes get a sparse stipple so fills still read.
               else if (me < 32 && (i + 2 * j) % 4 === 0) { g = 1; b = 2; dl = 0; }
             }
-            if (ey < 1 && hash(i, j * 3) > ey) g = 0;
+            if (ey < 1 && hTop[p] > ey) g = 0;
           } else {
             // Solid subjects thin out into a dither where they dissolve into the titlebar.
-            if (tile && hash(i * 3 + 1, j * 5 + 2) > ey * 1.8) { tile = 0; V[p] = .5; G[p] = hash(i, j) > .45 ? 2 : 1; }
-            if (tile) g = G[p] >= 0 ? G[p] : TG[Math.floor(hash(i + (hash(i, j + phase * 31) > .88 ? phase : 0), j) * TG.length)];
-            else { const v = V[p] * glowUp * ey; g = v < .06 ? 0 : G[p] >= 0 ? (v > .12 ? G[p] : 0) : Math.min(11, 1 + Math.floor(v * 11)); b = v > .7 ? 3 : v > .45 ? 2 : v > .25 ? 1 : 0; }
+            let vp = V[p], gp = G[p];
+            if (tile && hDither[p] > ey * 1.8) { tile = 0; vp = .5; gp = hTileG[p]; }
+            if (tile) g = gp >= 0 ? gp : (hash(i, j + phase31) > .88 ? TG[Math.floor(hash(i + phase, j) * TG.length)] : hBaseTG[p]);
+            else { const v = vp * glowUp * ey; g = v < .06 ? 0 : gp >= 0 ? (v > .12 ? gp : 0) : Math.min(11, 1 + Math.floor(v * 11)); b = v > .7 ? 3 : v > .45 ? 2 : v > .25 ? 1 : 0; }
           }
           if (ey <= 0) { g = 0; tile = 0; }
-          const shade = tile && ((p * 2654435761) >>> 0) % 3 === 0 ? 1 : 0;
+          const shade = tile ? shadeArr[p] : 0;
           const kk = g ? g | c << 5 | tile << 9 | b << 10 | shade << 12 | dl << 13 : 0;
           if (kk === K[p]) continue; K[p] = kk;
-          const X = i * aw, Y = j * ah, D = DIM[dl]; lg.clearRect(X, Y, aw, ah); if (!g) continue;
-          if (tile) { lg.globalAlpha = shade ? .78 : .94; lg.fillStyle = pal[c]; lg.fillRect(X + gap, Y + gap, aw - gap, ah - gap); lg.globalAlpha = sc.inkA || .5; lg.drawImage(atlas, g * aw, inkRow * ah, aw, ah, X, Y, aw, ah); }
-          else { lg.globalAlpha = ALPHA[b] * D; lg.drawImage(atlas, g * aw, c * ah, aw, ah, X, Y, aw, ah); }
+          const X = i * aw; lg.clearRect(X, Y, aw, ah); if (!g) continue;
+          if (tile) {
+            const ta = shade ? .78 : .94, tf = pal[c];
+            if (lastAlpha !== ta) { lg.globalAlpha = ta; lastAlpha = ta; }
+            if (lastFill !== tf) { lg.fillStyle = tf; lastFill = tf; }
+            lg.fillRect(X + gap, Y + gap, tileW, tileH);
+            if (lastAlpha !== inkA) { lg.globalAlpha = inkA; lastAlpha = inkA; }
+            lg.drawImage(atlas, g * aw, inkY, aw, ah, X, Y, aw, ah);
+          } else {
+            const ga = ALPHA[b] * DIM[dl];
+            if (lastAlpha !== ga) { lg.globalAlpha = ga; lastAlpha = ga; }
+            lg.drawImage(atlas, g * aw, c * ah, aw, ah, X, Y, aw, ah);
+          }
         }
       }
     }
-    ctx.save(); ctx.globalAlpha = 1; ctx.drawImage(st.bg, 0, 0, width, height);
-    ctx.globalAlpha = strength; ctx.drawImage(st.layer, 0, 0, cols * cw, rows * ch); ctx.restore();
+    ctx.save();
+    if (ctx.setTransform) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.imageSmoothingEnabled = false;
+      ctx.globalAlpha = 1; ctx.drawImage(st.bg, 0, 0);
+      ctx.globalAlpha = strength; ctx.drawImage(st.layer, 0, 0);
+    } else {
+      ctx.globalAlpha = 1; ctx.drawImage(st.bg, 0, 0, width, height);
+      ctx.globalAlpha = strength; ctx.drawImage(st.layer, 0, 0, cols * cw, rows * ch);
+    }
+    ctx.restore();
   };
+  // Swap in the colours picked from a new upload; the version bump rebuilds cached glyph atlases and layers.
+  draw.setCustomPalette = (pal) => {
+    if (!Array.isArray(pal) || pal.length < 2) return;
+    SCENES.custom.pal = pal.slice(0, 8);
+    customGen++;
+  };
+  return draw;
 })();
